@@ -1,6 +1,6 @@
 {
   "name": "@whitehash/playground",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "description": "Development playground for the whitehash toolkit — loads and visualizes market index artifacts produced by the archive CLI.",
   "license": "MIT",
