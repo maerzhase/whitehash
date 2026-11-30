@@ -1,5 +1,16 @@
 # @whitehash/ui
 
+## 0.0.6
+
+### Patch Changes
+
+- e42053d: Try alternate IPFS gateways when a live artwork URL fails its availability check. Keep the preview visible during the check and allow viewers to retry if all gateways fail.
+
+  Recover captured previews that fail to load before React hydrates the page.
+
+- Updated dependencies [e42053d]
+  - @whitehash/react@0.0.5
+
 ## 0.0.5
 
 ### Patch Changes
