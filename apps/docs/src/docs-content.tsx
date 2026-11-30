@@ -35,7 +35,6 @@ import {
 } from "@whitehash/ui"
 import Link from "next/link"
 import { type ReactNode, useEffect, useState } from "react"
-import { DEMO_MARKET_ARTIFACT, MarketDemo } from "./market-demo"
 import {
   Callout,
   CodeBlock,
@@ -44,6 +43,7 @@ import {
   DocsSection,
   LiveDemo,
 } from "./components/docs-chrome"
+import { DEMO_MARKET_ARTIFACT, MarketDemo } from "./market-demo"
 
 function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return (
@@ -799,16 +799,17 @@ result.hasMore && result.loadMore()`}
       <DocsSection title="Fallback behavior">
         <p className="docs-prose">
           The hook turns an <code>ipfs://</code> URI into one HTTP URL per configured gateway.
-          Attach <code>onError</code> to the image: each browser error advances to the next URL.
-          HTTP, data, and blob URLs pass through unchanged; onchfs uses the configured service
-          worker or proxy and needs the token chain as a routing hint.
+          Attach <code>ref</code> and <code>onError</code> to the image to catch failures both
+          before and after hydration. Each failure advances to the next URL. HTTP, data, and blob
+          URLs pass through unchanged. Onchfs uses the configured service worker or proxy and needs
+          the token chain as a routing hint.
         </p>
         <CodeBlock
           className="mt-5"
           code={`const image = useGatewayImage(token.displayUri, token.chain)
 
 if (image.failed) return <ImageUnavailable />
-return <img src={image.src} onError={image.onError} alt="" />`}
+return <img key={image.src} ref={image.ref} src={image.src} onError={image.onError} alt="" />`}
         />
       </DocsSection>
     )
@@ -818,8 +819,10 @@ return <img src={image.src} onError={image.onError} alt="" />`}
         <p className="docs-prose">
           Display and thumbnail URIs are static previews. The artifact URI is executable HTML and
           becomes the iframe URL. <code>useArtworkFrame</code> applies the token seed, checks
-          whether onchfs resolution is available, and supplies the sandbox and device permissions;
-          it never puts an artifact HTML URL into an image tag.
+          whether onchfs resolution is available, and supplies the sandbox and device permissions.
+          When playback starts with multiple IPFS gateways, the hook checks each in order with a
+          CORS-enabled HEAD request. It sets the iframe URL after the first successful check and
+          reports <code>failed</code> if every check fails. Call <code>play()</code> to retry.
         </p>
       </DocsSection>
     )

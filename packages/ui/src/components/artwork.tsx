@@ -1,14 +1,15 @@
-import { createContext, useContext, type ComponentProps, type ReactNode } from "react"
 import { imageSourceUri, type LiveViewStatus, type WhitehashToken } from "@whitehash/chain-reader"
 import { useArtworkFrame, useGatewayImage } from "@whitehash/react"
+import { type ComponentProps, createContext, type ReactNode, useContext } from "react"
+import { cn } from "../lib/cn.js"
 import { Badge, type BadgeProps } from "./badge.js"
 import { Button, type ButtonProps } from "./button.js"
-import { cn } from "../lib/cn.js"
 
 interface ArtworkContextValue {
   token: WhitehashToken
   status: LiveViewStatus
   playing: boolean
+  failed: boolean
   play: () => void
   stop: () => void
   iframeProps: ReturnType<typeof useArtworkFrame>["iframeProps"]
@@ -47,16 +48,26 @@ export interface ArtworkImageProps extends Omit<ComponentProps<"img">, "src" | "
   fallback?: ReactNode
 }
 
-function Image({ source = "display", uri, fallback, alt, className, ...props }: ArtworkImageProps) {
-  const { token, playing } = useArtworkContext()
+function Image({
+  source = "display",
+  uri,
+  fallback,
+  alt,
+  className,
+  ref,
+  ...props
+}: ArtworkImageProps) {
+  const { token, playing, iframeProps } = useArtworkContext()
   const sourceUri = uri === undefined ? imageSourceUri(token, source) : uri
-  const image = useGatewayImage(sourceUri, token.chain)
-  if (playing) return null
+  const image = useGatewayImage(sourceUri, token.chain, { ref })
+  if (playing && iframeProps.src) return null
   if (image.failed || !image.src) {
     return fallback ?? <div className={cn("hatch size-full", className)} aria-hidden />
   }
   return (
     <img
+      key={image.src}
+      ref={image.ref}
       src={image.src}
       onError={image.onError}
       alt={alt ?? token.name ?? ""}
@@ -113,7 +124,19 @@ const STATUS_COPY: Record<Exclude<LiveViewStatus["kind"], "ok">, string> = {
 }
 
 function StatusBadge({ className, children, variant, ...props }: BadgeProps) {
-  const { status, playing } = useArtworkContext()
+  const { status, playing, failed } = useArtworkContext()
+  if (failed) {
+    return (
+      <Badge
+        role="status"
+        variant={variant ?? "warning"}
+        className={cn("absolute top-3 left-3 bg-black/70", className)}
+        {...props}
+      >
+        {children ?? "Live artwork unavailable from the configured gateways"}
+      </Badge>
+    )
+  }
   if (playing || status.kind === "ok") return null
   return (
     <Badge

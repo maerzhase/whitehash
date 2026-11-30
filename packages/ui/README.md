@@ -65,6 +65,11 @@ wiring:
 </Tooltip.Provider>
 ```
 
+`Artwork.Image` tries the configured gateways for captured previews. `Artwork.Live`
+uses the first reachable IPFS gateway and keeps the preview visible during gateway
+checks. With `Artwork.StatusBadge` and `Artwork.PlayButton`, viewers can see an
+exhausted gateway list and retry playback.
+
 ## Exports
 
 | Path | Contents |

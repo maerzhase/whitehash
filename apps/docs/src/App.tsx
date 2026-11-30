@@ -34,8 +34,9 @@ import {
   SAMPLE_TOKEN,
 } from "./docs-content"
 import { DOC_NAV } from "./docs-navigation"
-import { UnderstandPage } from "./understand-content"
 import { MarketDemo } from "./market-demo"
+import { siteConfig } from "./site-config"
+import { UnderstandPage } from "./understand-content"
 import { Variations } from "./variations-demo"
 
 type Route =
@@ -97,7 +98,7 @@ export function App() {
     void registerOnchfsWorker().catch(error => console.warn("onchfs worker unavailable", error))
   }, [])
   return (
-    <WhitehashProvider>
+    <WhitehashProvider config={siteConfig}>
       <DocsApp />
     </WhitehashProvider>
   )

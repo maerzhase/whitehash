@@ -29,8 +29,8 @@ root.render(<WhitehashProvider><Token /></WhitehashProvider>)
 | `useProjects({ chain, version?, order?, limit? })` | Paginated discovery with progressive preview hydration on every chain |
 | `useProject(project, options?)` | Project metadata, iterations, pagination, and sort from `{ chain, id }` |
 | `useMarketIndex(source, options?)` | A validated market index artifact from a URL, a loader, or one you already hold, with loading/error state and refresh |
-| `useGatewayImage(uri, chain)` | Ordered gateway URL with an `onError` fallback handler |
-| `useArtworkFrame(token)` | Live-view status, play/stop state, and sandboxed iframe props |
+| `useGatewayImage(uri, chain)` | Ordered gateway URL with a `ref` and `onError` fallback handler |
+| `useArtworkFrame(token)` | Live-view status, play/stop state, gateway failure, and sandboxed iframe props |
 | `createIndexedDbCache()` | Browser-persistent `WhitehashCache` implementation |
 | `createMemoryCache()` | SSR/test-safe in-memory cache |
 | `createDefaultCache()` | IndexedDB in browsers, memory when IndexedDB is unavailable |
@@ -38,6 +38,16 @@ root.render(<WhitehashProvider><Token /></WhitehashProvider>)
 Pass a custom `WhitehashCache` or `WhitehashClient` to `WhitehashProvider` for SSR,
 testing, instrumentation, or another persistence layer. The package peers React
 `>=18.3 <20` and is ESM-only.
+
+Bind both the `ref` and `onError` returned by `useGatewayImage` to the image so it can
+recover from failures that happen before React hydrates.
+
+When multiple IPFS gateways are configured, `useArtworkFrame` checks them in order with
+CORS-enabled HEAD requests when playback starts. The iframe uses the first successful
+URL, including the seed and parameters. While checking, `playing` is true and
+`iframeProps.src` is undefined. If all checks fail, `failed` is true and callers can
+invoke `play()` again. The checks cover HTTP reachability. Generator code and subresources
+run in the selected iframe.
 
 ## Versioning
 

@@ -4,6 +4,9 @@ The Next.js documentation and live-showcase app for Whitehash. It documents the
 framework-free client, headless React hooks, design-system components, configuration,
 and deployment while preserving the wallet, project, token, and live-artwork flows.
 
+The site tries Pinit after the toolkit’s default IPFS gateways for artwork generators
+and captured previews. The gateway order is configured in `src/site-config.ts`.
+
 Product components come from `@whitehash/ui`. Documentation chrome, navigation,
 syntax-highlighted code blocks, content, and site composition stay local to this app.
 The standalone [QUICKSTART.md](./QUICKSTART.md) is the M14 first-glimpse contract and

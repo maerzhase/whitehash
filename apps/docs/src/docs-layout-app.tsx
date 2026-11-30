@@ -1,19 +1,20 @@
 "use client"
 
-import { useEffect, useLayoutEffect, type ReactNode } from "react"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
 import { registerOnchfsWorker } from "@whitehash/onchfs-sw"
 import { Button, WhitehashProvider } from "@whitehash/ui"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { type ReactNode, useEffect, useLayoutEffect } from "react"
 import { DocsShell, SiteHeader } from "./components/docs-chrome"
 import { DOC_NAV } from "./docs-navigation"
+import { docsConfig } from "./site-config"
 
 export function DocsLayoutApp({ children }: { children: ReactNode }) {
   useEffect(() => {
     void registerOnchfsWorker().catch(error => console.warn("onchfs worker unavailable", error))
   }, [])
   return (
-    <WhitehashProvider config={{ resolver: { onchfs: { mode: "service-worker" } } }}>
+    <WhitehashProvider config={docsConfig}>
       <PersistentDocsShell>{children}</PersistentDocsShell>
     </WhitehashProvider>
   )

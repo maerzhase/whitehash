@@ -14,7 +14,7 @@ The normal data path is:
 2. Read token metadata from the chain or its content-addressed URI.
 3. Normalize chain-specific records into `WhitehashProject` and `WhitehashToken` objects.
 4. Resolve `ipfs://` and `onchfs://` URIs while preserving query strings and fragments.
-5. Display a resilient preview image or run the original generator in a sandboxed iframe.
+5. Display a preview with gateway fallback, including pre-hydration failures or run the original generator in a sandboxed iframe. With multiple IPFS gateways, `useArtworkFrame` checks them in order with CORS-enabled HEAD requests before navigating. The Whitehash site includes Pinit as an additional gateway for live generators and captured previews.
 6. Optionally control the generator with a new seed and declared fx(params), or archive its assets for offline replay.
 
 The toolkit does not use an fxhash-hosted endpoint as a default or fallback. Public TzKT and Blockscout instances are supported as replaceable indexers; direct JSON-RPC is available for EVM ownership reads; IPFS gateway order is configurable; and onchfs content can be read client-side with a service worker or through the included self-hostable proxy.

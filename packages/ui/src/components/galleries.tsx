@@ -197,6 +197,8 @@ function ProjectCardImage({
         <div className="absolute inset-3">
           {image.src && !image.failed ? (
             <img
+              key={image.src}
+              ref={image.ref}
               src={image.src}
               onError={image.onError}
               alt={name}
