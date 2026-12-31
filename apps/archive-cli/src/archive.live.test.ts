@@ -22,7 +22,7 @@ function hash(content: string): string {
 live("onchain archive verification (live)", () => {
   it("matches a freshly observed known Tezos token through public infrastructure", async () => {
     const client = createWhitehashClient({
-      resolver: { ipfsGateways: ["https://ipfs.io"], onchfs: null },
+      resolver: { ipfsGateways: ["https://ipfs.orbitor.dev"], onchfs: null },
     })
     const ref = {
       chain: "tezos:mainnet" as const,

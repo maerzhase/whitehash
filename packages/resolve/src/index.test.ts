@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   createResolver,
+  defaultResolverConfig,
   fetchWithGatewayFallback,
   resolveUri,
   resolveUriAll,
@@ -23,6 +24,13 @@ const serviceWorker: ResolverConfig = {
 }
 
 const CID = "QmYwSwaXj3M89rpUb1uYbfAT9x5x9zZ8bmcU3JHrYNqR4T"
+
+it("does not default to gateways that stopped serving content to apps", () => {
+  const { ipfsGateways } = defaultResolverConfig()
+  expect(ipfsGateways.length).toBeGreaterThan(1)
+  expect(ipfsGateways).not.toContain("https://ipfs.io")
+  expect(ipfsGateways).not.toContain("https://dweb.link")
+})
 
 describe("resolveUri", () => {
   const cases: Array<[string, string, string | null]> = [
