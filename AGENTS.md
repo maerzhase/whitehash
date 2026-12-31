@@ -5,7 +5,8 @@ subdirectory may add to or override them for that subtree.
 
 ## Project conventions
 
-- Use Node.js 20 or newer and pnpm 10.33.2. Do not use npm or Yarn.
+- Use Node.js 22.18 or newer (CI runs 24) and pnpm 10.34.10. Published packages must
+  still run on Node.js 20.19. Do not use npm or Yarn.
 - This is a pnpm/Turbo monorepo. Applications live in `apps/*`; reusable packages
   live in `packages/*`.
 - Keep shared contracts and network definitions in `@whitehash/core`. Avoid

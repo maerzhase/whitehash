@@ -5,9 +5,9 @@
   "description": "Standalone, self-hostable NFT viewer and preservation toolkit for fxhash generative art — reads directly from public blockchain infrastructure.",
   "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@10.33.2",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "build": "turbo run build",
@@ -22,14 +22,15 @@
     "lint:fix": "biome lint --write .",
     "release": "pnpm build && changeset publish",
     "test": "turbo run test",
+    "check-packed": "node scripts/check-packed.mjs pack && node scripts/check-packed.mjs verify",
     "version-packages": "changeset version"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.5",
-    "@changesets/cli": "2.29.8",
-    "tsdown": "0.21.10",
-    "turbo": "2.5.8",
-    "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "@biomejs/biome": "2.6.12",
+    "@changesets/cli": "2.31.1",
+    "tsdown": "0.23.12",
+    "turbo": "2.11.17",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }

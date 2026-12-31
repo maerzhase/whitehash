@@ -29,8 +29,8 @@ application.
 
 ## Prerequisites
 
-- Node.js `>=20.19.0`
-- pnpm `10.33.2`
+- Node.js `>=22.18.0` (the published packages still support `>=20.19.0`)
+- pnpm `10.34.10`
 
 Use pnpm for all workspace commands. Do not use npm or Yarn.
 
@@ -111,6 +111,10 @@ pnpm test
 
 Run these commands sequentially. Build-dependent Turbo tasks can clean and read
 the same package output directories.
+
+The build tools need a newer Node.js than the published packages do. CI packs
+the packages and imports every entry point on Node.js 20.19. To run that check
+on your current Node.js version, use `pnpm check-packed` after a build.
 
 This project uses:
 

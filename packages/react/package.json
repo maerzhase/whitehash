@@ -38,12 +38,12 @@
     "@whitehash/chain-reader": "workspace:*",
     "@whitehash/core": "workspace:*",
     "@whitehash/market": "workspace:*",
-    "idb-keyval": "6.2.2"
+    "idb-keyval": "6.3.0"
   },
   "devDependencies": {
-    "@types/react": "19.2.2",
-    "react": "19.2.0",
-    "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "@types/react": "19.3.4",
+    "react": "19.3.1",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }
