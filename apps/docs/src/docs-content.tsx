@@ -785,7 +785,7 @@ result.hasMore && result.loadMore()`}
           code={`const config = {
   mode: "mainnet",
   resolver: {
-    ipfsGateways: ["https://ipfs.io", "https://dweb.link"],
+    ipfsGateways: ["https://ipfs.orbitor.dev", "https://eu.orbitor.dev"],
     onchfs: { mode: "service-worker" },
   },
   tzkt: { "tezos:mainnet": "https://api.tzkt.io" },
@@ -1431,7 +1431,7 @@ function FirstArtwork() {
             className="mt-4"
             code={`<WhitehashProvider config={{
   resolver: {
-    ipfsGateways: ["https://your-gateway.example", "https://ipfs.io"],
+    ipfsGateways: ["https://your-gateway.example", "https://ipfs.orbitor.dev"],
   },
 }}>
   <App />
@@ -1462,7 +1462,7 @@ function FirstArtwork() {
               [
                 <code>resolver.ipfsGateways</code>,
                 <>
-                  <code>ipfs.io</code>, then <code>dweb.link</code>
+                  <code>ipfs.orbitor.dev</code>, then <code>eu.orbitor.dev</code>
                 </>,
                 <>Metadata and image fallback order</>,
               ],
@@ -1537,6 +1537,11 @@ const client = createWhitehashClient(defaultChainReaderConfig())`}
               Gateway roots do not include <code>/ipfs/</code>. Whitehash appends the CID and path,
               preserving query strings and fragments. Metadata and image requests advance through
               the array in order.
+            </p>
+            <p>
+              Choose gateways that serve executable HTML inside an iframe. <code>ipfs.io</code> and{" "}
+              <code>dweb.link</code> no longer serve content to apps, and some other gateways serve
+              images but block artwork scripts.
             </p>
             <p>HTTP, data, and blob URLs pass through unchanged.</p>
           </div>

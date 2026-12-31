@@ -3,7 +3,7 @@ import { DEFAULT_IPFS_GATEWAYS } from "@whitehash/resolve"
 
 export const siteConfig: WhitehashProviderConfig = {
   resolver: {
-    ipfsGateways: [...DEFAULT_IPFS_GATEWAYS, "https://gateway.pinit.io"],
+    ipfsGateways: [...DEFAULT_IPFS_GATEWAYS],
   },
 }
 

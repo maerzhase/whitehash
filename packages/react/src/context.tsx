@@ -10,7 +10,7 @@ import {
 import { createDefaultCache, type WhitehashCache } from "./cache.js"
 
 export interface WhitehashProviderConfig extends Omit<ChainReaderConfig, "resolver"> {
-  /** URI resolution defaults to ipfs.io then dweb.link; onchfs is opt-in. */
+  /** URI resolution defaults to ipfs.orbitor.dev then eu.orbitor.dev; onchfs is opt-in. */
   resolver?: Partial<ChainReaderConfig["resolver"]>
   /** Address lookups query the mainnet set unless changed here. */
   mode?: NetworkMode

@@ -10,12 +10,12 @@ artifact URIs use to carry render state (`ipfs://{cid}/?fxhash=...#0x{params}`).
 import { createResolver, DEFAULT_IPFS_GATEWAYS } from "@whitehash/resolve"
 
 const resolver = createResolver({
-  ipfsGateways: DEFAULT_IPFS_GATEWAYS, // ["https://ipfs.io", "https://dweb.link"]
+  ipfsGateways: DEFAULT_IPFS_GATEWAYS, // ["https://ipfs.orbitor.dev", "https://eu.orbitor.dev"]
   onchfs: { mode: "service-worker" }, // same-origin /.whitehash/onchfs virtual path
 })
 
 resolver.resolveUri("ipfs://Qm.../?fxhash=oo#0xff")
-// → "https://ipfs.io/ipfs/Qm.../?fxhash=oo#0xff"
+// → "https://ipfs.orbitor.dev/ipfs/Qm.../?fxhash=oo#0xff"
 
 resolver.resolveUri("onchfs://0xabc/index.html", { chain: "eip155:1" })
 // → "/.whitehash/onchfs/eip155-1/0xabc/index.html"

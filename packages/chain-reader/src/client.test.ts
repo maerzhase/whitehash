@@ -14,7 +14,7 @@ describe("createWhitehashClient", () => {
     expect(DEFAULT_NETWORK_MODE).toBe("mainnet")
     expect(defaultChainReaderConfig()).toEqual({
       resolver: {
-        ipfsGateways: ["https://ipfs.io", "https://dweb.link"],
+        ipfsGateways: ["https://ipfs.orbitor.dev", "https://eu.orbitor.dev"],
         onchfs: null,
       },
     })

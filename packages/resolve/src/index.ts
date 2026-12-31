@@ -16,14 +16,19 @@ import { chainSlug as sharedChainSlug, isChainId, type ChainId } from "@whitehas
 export interface ResolverConfig {
   /**
    * Ordered list of IPFS gateway roots (no trailing slash), e.g.
-   * "https://ipfs.io". Tried in order by {@link fetchWithGatewayFallback}.
+   * "https://ipfs.orbitor.dev". Tried in order by {@link fetchWithGatewayFallback}.
    */
   ipfsGateways: string[]
   /** How onchfs virtual URLs are served; `null` disables browser resolution. */
   onchfs: { mode: "service-worker"; basePath?: string } | { mode: "proxy"; baseUrl: string } | null
 }
 
-export const DEFAULT_IPFS_GATEWAYS = ["https://ipfs.io", "https://dweb.link"]
+/**
+ * Public path gateways that serve images, metadata, CAR files, and framed HTML.
+ * Before adding one, check that it runs artwork inside an iframe: some gateways
+ * answer HTTP 200 for HTML but send a CSP that blocks its scripts.
+ */
+export const DEFAULT_IPFS_GATEWAYS = ["https://ipfs.orbitor.dev", "https://eu.orbitor.dev"]
 
 /**
  * A default config. `onchfs` is null by design — there is no public
