@@ -177,7 +177,7 @@ describe("onchfs archives on Ethereum and Base", () => {
     await expect(
       archiveOnchfsToken({ artifactUri: null, generatorUri: null }, messages),
     ).rejects.toThrow("none had an archiveable generator")
-    expect(messages.join("\n")).toContain("does not reference the generator code")
+    expect(messages.join("\n")).toContain("generator code could not be located")
   })
 })
 

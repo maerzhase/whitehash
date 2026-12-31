@@ -5,6 +5,7 @@ import {
   encodeOwnerScan,
   packRanges,
   readFxhashCollections,
+  readableCollections,
   readOwnedTokens,
   withKnownCollections,
 } from "./ownership.js"
@@ -116,6 +117,30 @@ describe("readFxhashCollections", () => {
   })
 })
 
+describe("readableCollections", () => {
+  const failure = (message: string) => ({ status: "failure", error: new Error(message) })
+  const success = { status: "success", result: 0n }
+
+  it("drops addresses that are not token contracts", async () => {
+    const multicall = vi
+      .fn()
+      .mockResolvedValue([success, success, failure("returned no data"), failure("reverted")])
+    await expect(
+      readableCollections({ multicall } as unknown as PublicClient, CHAIN, [
+        { address: FIRST },
+        { address: OTHER },
+      ]),
+    ).resolves.toEqual([{ address: FIRST }])
+  })
+
+  it("rejects when the RPC does not answer", async () => {
+    const multicall = vi.fn().mockResolvedValue([failure("HTTP 503"), failure("HTTP 503")])
+    await expect(
+      readableCollections({ multicall } as unknown as PublicClient, CHAIN, [{ address: FIRST }]),
+    ).rejects.toThrow("HTTP 503")
+  })
+})
+
 describe("encodeOwnerScan", () => {
   it("returns only ids of the owner, keyed by range, and ignores reverted reads", () => {
     const owners: Owners = {
@@ -201,6 +226,13 @@ describe("readOwnedTokens", () => {
     call.mockRejectedValue(new HttpRequestError({ url: "https://rpc.example", status: 503 }))
     await expect(readOwnedTokens(client, CHAIN, OWNER, collections)).rejects.toThrow(/HTTP request/)
     expect(call).toHaveBeenCalledOnce()
+  })
+
+  it("splits when the RPC rejects a large scan with an HTTP error", async () => {
+    const many = Object.fromEntries(Array.from({ length: 1_000 }, (_, i) => [i + 1, OWNER]))
+    const { client, call } = fakeClient({ [FIRST]: many })
+    call.mockRejectedValueOnce(new HttpRequestError({ url: "https://rpc.example", status: 413 }))
+    await expect(readOwnedTokens(client, CHAIN, OWNER, collections)).resolves.toHaveLength(1_000)
   })
 
   it("rejects when the RPC returns no scan result", async () => {

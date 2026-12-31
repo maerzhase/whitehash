@@ -7,6 +7,7 @@
  */
 import type { Address, Hex, PublicClient } from "viem"
 import { openFormTokenAbi } from "./abis.js"
+import { type MulticallResult, throwIfNotAnswered } from "./multicall.js"
 import { EVM_NETWORKS } from "./networks.js"
 import type { RecoveredEvmToken } from "./recovery.js"
 import type { ChainId } from "./types.js"
@@ -63,18 +64,18 @@ export async function recoverOpenFormTokens(
   fetchMetadata: FetchMetadata,
 ): Promise<(RecoveredEvmToken | null)[]> {
   const read = async (contracts: readonly unknown[]) => {
-    const output: { status: "success" | "failure"; result?: unknown }[] = []
+    const output: MulticallResult[] = []
     for (let offset = 0; offset < contracts.length; offset += READS_PER_CALL) {
-      output.push(
-        ...(await client.multicall({
-          allowFailure: true,
-          batchSize: 0,
-          multicallAddress: EVM_NETWORKS[chain].multicall3,
-          contracts: contracts.slice(offset, offset + READS_PER_CALL) as Parameters<
-            PublicClient["multicall"]
-          >[0]["contracts"],
-        })),
-      )
+      const results: readonly MulticallResult[] = await client.multicall({
+        allowFailure: true,
+        batchSize: 0,
+        multicallAddress: EVM_NETWORKS[chain].multicall3,
+        contracts: contracts.slice(offset, offset + READS_PER_CALL) as Parameters<
+          PublicClient["multicall"]
+        >[0]["contracts"],
+      })
+      throwIfNotAnswered(results)
+      output.push(...results)
     }
     return output
   }

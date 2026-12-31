@@ -11,7 +11,7 @@
  * re-read tokenURI from chain and fetch the real JSON.
  */
 import { getAddress } from "viem"
-import { fetchEvmMetadata, makeEvmPublicClient, readTokenUris } from "./evm.js"
+import { fetchEvmMetadata, type FolderHistory, makeEvmPublicClient, readTokenUris } from "./evm.js"
 import { normalizeMetadata } from "./metadata.js"
 import { EVM_NETWORKS } from "./networks.js"
 import { readFxhashCollections } from "./ownership.js"
@@ -174,17 +174,18 @@ async function fxhashCollectionSet(
   onProgress: ProgressCallback | undefined,
   fetchImpl: typeof fetch,
 ): Promise<Set<string>> {
+  const known = (config.evm?.snapshot?.collections ?? []).map(item => getAddress(item.address))
   try {
     const collections = await readFxhashCollections(makeEvmPublicClient(chain, config), chain)
-    return new Set([...collections.editions, ...collections.openForm])
+    return new Set([...collections.editions, ...collections.openForm, ...known])
   } catch (err) {
-    onProgress?.({
-      chain,
-      phase: "discover",
-      message: `RPC unavailable (${err instanceof Error ? err.message : err}); open form projects are left out`,
-    })
     const snapshot = await discoverEvmCollectionsViaBlockscout(chain, config, fetchImpl)
-    return new Set(snapshot.collections.map(collection => collection.address))
+    if (EVM_NETWORKS[chain].openFormFactory) {
+      const reason = err instanceof Error ? err.message : err
+      const message = `Open form projects could not be listed, because no RPC answered: ${reason}`
+      onProgress?.({ chain, phase: "discover", message, error: message })
+    }
+    return new Set([...snapshot.collections.map(collection => collection.address), ...known])
   }
 }
 
@@ -261,7 +262,7 @@ export async function buildEvmTokensRefreshingStale(
 
   // Fetch refreshed metadata concurrently (one fetch per stale token).
   const freshMeta = new Map<number, Record<string, unknown> | null>()
-  const unreachable = new Set<string>()
+  const folders: FolderHistory = new Map()
   {
     const indices = [...refreshedUris.keys()]
     let next = 0
@@ -270,10 +271,7 @@ export async function buildEvmTokensRefreshingStale(
       Array.from({ length: Math.min(concurrency, indices.length) }, async () => {
         while (next < indices.length) {
           const i = indices[next++]!
-          freshMeta.set(
-            i,
-            await fetchEvmMetadata(refreshedUris.get(i) ?? null, config, unreachable),
-          )
+          freshMeta.set(i, await fetchEvmMetadata(refreshedUris.get(i) ?? null, config, folders))
         }
       }),
     )
@@ -306,7 +304,7 @@ export async function buildEvmTokensRefreshingStale(
     }
   })
 
-  await recoverUnavailableTokens(chain, config, tokens, unreachable, onProgress)
+  await recoverUnavailableTokens(chain, config, tokens, folders, onProgress)
   return tokens
 }
 
@@ -315,7 +313,7 @@ async function recoverUnavailableTokens(
   chain: EvmChain,
   config: ChainReaderConfig,
   tokens: WhitehashToken[],
-  unreachable: Set<string>,
+  folders: FolderHistory,
   onProgress?: ProgressCallback,
 ): Promise<void> {
   const missing = tokens.filter(token => !token.assigned || !token.artifactUri)
@@ -327,7 +325,7 @@ async function recoverUnavailableTokens(
   })
   let recovered: Awaited<ReturnType<typeof recoverEvmTokens>>
   try {
-    recovered = await recoverEvmTokens(chain, config, missing, unreachable)
+    recovered = await recoverEvmTokens(chain, config, missing, folders)
   } catch (err) {
     // The metadata result is still valid on its own; recovery only adds to it.
     onProgress?.({

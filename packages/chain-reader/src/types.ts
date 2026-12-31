@@ -47,6 +47,7 @@ export interface ChainReaderConfig {
     logChunkSize?: number
     /**
      * Collections to include in wallet reads besides those the factories list.
+     * Addresses that are not readable token contracts are ignored.
      * With `maxBlock`, it seeds the log scan instead: `null` forces a full scan
      * from the network's deploy block, and the bundled snapshot is the default.
      */
@@ -69,7 +70,7 @@ export interface ProgressEvent {
   message: string
   /** Tokens found so far on this chain, when known. */
   found?: number
-  /** Set on the final event of a chain that could not be read. */
+  /** Set when a chain, or part of it, could not be read, so tokens may be missing. */
   error?: string
 }
 

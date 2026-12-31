@@ -84,6 +84,24 @@ describe("recoverOpenFormTokens", () => {
     expect(token).toMatchObject({ iterationHash: seeds["52"], artifactUri: null })
   })
 
+  it.each([1, 2, 3])("rejects when RPC request %i fails", async request => {
+    const client = fakeClient()
+    const answer = vi.mocked(client.multicall).getMockImplementation()!
+    let count = 0
+    vi.mocked(client.multicall).mockImplementation((async (input: { contracts: unknown[] }) =>
+      ++count === request
+        ? input.contracts.map(() => ({ status: "failure", error: new Error("HTTP 503") }))
+        : answer(input as never)) as never)
+    await expect(
+      recoverOpenFormTokens(
+        client,
+        "eip155:8453",
+        [{ contract, tokenId: "52" }],
+        async () => project,
+      ),
+    ).rejects.toThrow("HTTP 503")
+  })
+
   it("keeps order and leaves other contracts unrecovered", async () => {
     const tokens = await recoverOpenFormTokens(
       fakeClient(),

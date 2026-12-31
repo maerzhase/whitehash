@@ -22,6 +22,7 @@ import { genArtAbi, issuerFactoryAbi } from "./abis.js"
 import { EVM_NETWORKS } from "./networks.js"
 import {
   type OwnedToken,
+  readableCollections,
   readFxhashCollections,
   readOwnedTokens,
   withKnownCollections,
@@ -416,7 +417,7 @@ async function findOwnedInState(
   onProgress?.({ chain, phase: "discover", message: "Reading collections from the factories" })
   const collections = withKnownCollections(
     await readFxhashCollections(client, chain),
-    config.evm?.snapshot?.collections ?? [],
+    await readableCollections(client, chain, config.evm?.snapshot?.collections ?? []),
   )
   const total = collections.editions.length + collections.openForm.length
   onProgress?.({ chain, phase: "ownership", message: `Checking balances in ${total} collections` })
@@ -542,19 +543,33 @@ export async function readTokenUris(
 
 const ipfsRoot = (uri: string): string | undefined => /^ipfs:\/\/([^/?#]+)/.exec(uri)?.[1]
 
+/** What related metadata reads learned about each IPFS folder. */
+export type FolderHistory = Map<string, { served: boolean; timeouts: number }>
+
+/** One timeout can be a slow file; a folder that never answers twice is gone. */
+const TIMEOUTS_BEFORE_SKIPPING = 2
+
 /**
- * Read a metadata document, or null when it is unavailable. Pass one
- * `unreachable` set across related reads to wait only once for IPFS content
- * that no gateway can find: a folder is usually lost as a whole.
+ * Read a metadata document, or null when it is unavailable. Share one `folders`
+ * map across related reads to stop waiting for IPFS folders that are gone. A
+ * folder that served any file is never skipped.
  */
 export async function fetchEvmMetadata(
   metadataUri: string | null,
   config: ChainReaderConfig,
-  unreachable?: Set<string>,
+  folders?: FolderHistory,
 ): Promise<Record<string, unknown> | null> {
   if (!metadataUri) return null
   const root = ipfsRoot(metadataUri)
-  if (root && unreachable?.has(root)) return null
+  const known = root ? folders?.get(root) : undefined
+  if (known && !known.served && known.timeouts >= TIMEOUTS_BEFORE_SKIPPING) return null
+  const record = (served: boolean): void => {
+    if (!root || !folders) return
+    const folder = folders.get(root) ?? { served: false, timeouts: 0 }
+    if (served) folder.served = true
+    else folder.timeouts++
+    folders.set(root, folder)
+  }
   const signal = AbortSignal.timeout(METADATA_TIMEOUT_MS)
   try {
     // data:application/json;base64,... — decode inline
@@ -569,9 +584,10 @@ export async function fetchEvmMetadata(
     }
     const { fetchWithGatewayFallback } = await import("@whitehash/resolve")
     const res = await fetchWithGatewayFallback(metadataUri, config.resolver, { signal })
+    record(true)
     return (await res.json()) as Record<string, unknown>
   } catch {
-    if (root && signal.aborted) unreachable?.add(root)
+    if (signal.aborted) record(false)
     return null
   }
 }

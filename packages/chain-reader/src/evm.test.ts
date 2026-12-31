@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { defaultResolverConfig } from "@whitehash/resolve"
 import {
   discoverEvmProjectTokenRefsViaRpc,
+  type FolderHistory,
   fetchEvmMetadata,
   getEvmWalletTokens,
   isEvmAddress,
@@ -73,19 +74,42 @@ describe("discoverEvmProjectTokenRefsViaRpc", () => {
 })
 
 describe("fetchEvmMetadata", () => {
-  it("waits only once for an IPFS folder no gateway can find", async () => {
+  const config = { resolver: defaultResolverConfig() }
+  const read = (folder: string, file: number, folders: FolderHistory) =>
+    fetchEvmMetadata(`ipfs://${folder}/${file}/metadata.json`, config, folders)
+
+  it("gives up on an IPFS folder after two files time out", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort())
     const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("aborted"))
     try {
-      const config = { resolver: defaultResolverConfig() }
-      const unreachable = new Set<string>()
-      await fetchEvmMetadata("ipfs://QmLost/1/metadata.json", config, unreachable)
-      expect([...unreachable]).toEqual(["QmLost"])
-      const requests = fetchMock.mock.calls.length
-      await expect(
-        fetchEvmMetadata("ipfs://QmLost/2/metadata.json", config, unreachable),
-      ).resolves.toBeNull()
-      expect(fetchMock).toHaveBeenCalledTimes(requests)
+      const folders: FolderHistory = new Map()
+      await read("QmLost", 1, folders)
+      const perFile = fetchMock.mock.calls.length
+      expect(perFile).toBeGreaterThan(0)
+      await read("QmLost", 2, folders)
+      expect(fetchMock).toHaveBeenCalledTimes(perFile * 2)
+      await expect(read("QmLost", 3, folders)).resolves.toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(perFile * 2)
+    } finally {
+      timeout.mockRestore()
+      fetchMock.mockRestore()
+    }
+  })
+
+  it("keeps reading a folder that served a file, however many others time out", async () => {
+    const folders: FolderHistory = new Map()
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response('{"name":"ok"}'))
+    const timeout = vi.spyOn(AbortSignal, "timeout")
+    try {
+      await read("QmSlow", 1, folders)
+      timeout.mockReturnValue(AbortSignal.abort())
+      fetchMock.mockRejectedValue(new Error("aborted"))
+      for (const file of [2, 3, 4]) await read("QmSlow", file, folders)
+      timeout.mockRestore()
+      fetchMock.mockImplementation(async () => new Response('{"name":"late"}'))
+      await expect(read("QmSlow", 5, folders)).resolves.toEqual({ name: "late" })
     } finally {
       timeout.mockRestore()
       fetchMock.mockRestore()

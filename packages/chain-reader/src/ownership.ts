@@ -20,6 +20,7 @@ import {
   TimeoutError,
 } from "viem"
 import { genArtAbi, issuerFactoryAbi, openFormFactoryAbi, openFormTokenAbi } from "./abis.js"
+import { type MulticallResult, throwIfNotAnswered } from "./multicall.js"
 import { EVM_NETWORKS } from "./networks.js"
 import type { ChainId } from "./types.js"
 
@@ -33,6 +34,8 @@ const RANGES_PER_SCAN = 150
 /** Below this, a rejected scan is a real failure rather than an RPC limit. */
 const MIN_IDS_PER_SCAN = 250
 const SCAN_CONCURRENCY = 4
+/** Any nonzero address will do: ERC-721 rejects a balance query for zero. */
+const PROBE_HOLDER: Address = "0x000000000000000000000000000000000000dEaD"
 
 export interface FxhashCollections {
   /** FxGenArt721 contracts, in project order. */
@@ -185,10 +188,12 @@ function halve(ranges: readonly IdRange[]): [IdRange[], IdRange[]] {
 }
 
 function isOutage(error: unknown): boolean {
-  return (
-    error instanceof BaseError &&
-    error.walk(cause => cause instanceof HttpRequestError || cause instanceof TimeoutError) !== null
-  )
+  if (!(error instanceof BaseError)) return false
+  const cause = error.walk(item => item instanceof HttpRequestError || item instanceof TimeoutError)
+  // Some RPCs answer a call that is too large with one of these statuses.
+  const tooLarge =
+    cause instanceof HttpRequestError && (cause.status === 400 || cause.status === 413)
+  return cause !== null && !tooLarge
 }
 
 async function scanGroup(
@@ -317,6 +322,34 @@ export async function readOwnedTokens(
     }
   }
   return [...tokens, ...openFormTokens]
+}
+
+/** Keep the listed collections that answer like a token contract. */
+export async function readableCollections(
+  client: PublicClient,
+  chain: EvmChain,
+  known: readonly { address: string }[],
+): Promise<{ address: string }[]> {
+  const readable: { address: string }[] = []
+  for (let offset = 0; offset < known.length; offset += READS_PER_CALL) {
+    const batch = known.slice(offset, offset + READS_PER_CALL)
+    const results: readonly MulticallResult[] = await client.multicall({
+      allowFailure: true,
+      batchSize: 0,
+      multicallAddress: EVM_NETWORKS[chain].multicall3,
+      contracts: batch.flatMap(({ address }) => [
+        { address, abi: genArtAbi, functionName: "totalSupply" },
+        { address, abi: genArtAbi, functionName: "balanceOf", args: [PROBE_HOLDER] },
+      ]) as MulticallContracts,
+    })
+    throwIfNotAnswered(results)
+    readable.push(
+      ...batch.filter((_, index) =>
+        [results[index * 2], results[index * 2 + 1]].every(item => item?.status === "success"),
+      ),
+    )
+  }
+  return readable
 }
 
 /** Add collections the caller already knows, such as those of a custom snapshot. */

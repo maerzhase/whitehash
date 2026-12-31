@@ -633,7 +633,7 @@ async function writeArchive(options: WriteArchiveOptions): Promise<ArchiveManife
       options.onProgress?.(
         `[${index + 1}/${options.tokens.length}] ${token.name ?? `${token.contract} #${token.tokenId}`} skipped: ${
           token.recoveredFrom === "contract"
-            ? "its metadata is offline and the contract does not reference the generator code"
+            ? "its metadata is offline and its generator code could not be located from the contract"
             : "no generator found"
         }`,
       )

@@ -107,6 +107,23 @@ describe("getEvmWalletTokensViaBlockscout", () => {
     expect(urls.every(u => u.includes("blockscout"))).toBe(true)
   })
 
+  it("includes the collections of a custom snapshot", async () => {
+    factories.readFxhashCollections.mockResolvedValue({ editions: [], openForm: [] })
+    const snapshot = {
+      chainId: "eip155:8453" as const,
+      lastScannedBlock: 0,
+      collections: [{ address: COLLECTION.toLowerCase(), projectId: "1", createdAtBlock: 0 }],
+    }
+    const tokens = await getEvmWalletTokensViaBlockscout(
+      "0x2ce8641036f22627402bd4b1b7d1ed8a8499b205",
+      "eip155:8453",
+      { ...config, evm: { snapshot } },
+      undefined,
+      holdings(),
+    )
+    expect(tokens.map(token => token.name)).toEqual(["In the Folds #1"])
+  })
+
   it("falls back to the factory logs and says what is missing when no RPC answers", async () => {
     factories.readFxhashCollections.mockRejectedValue(new Error("RPC down"))
     const progress = vi.fn()
@@ -119,7 +136,7 @@ describe("getEvmWalletTokensViaBlockscout", () => {
     )
     expect(tokens.map(token => token.name)).toEqual(["In the Folds #1"])
     expect(progress).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining("open form projects") }),
+      expect.objectContaining({ error: expect.stringContaining("Open form projects") }),
     )
   })
 })
