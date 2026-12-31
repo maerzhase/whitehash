@@ -3,7 +3,12 @@ import { gunzipSync } from "node:zlib"
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises"
 import { dirname, extname, join, relative, resolve, sep } from "node:path"
 import onchfs from "onchfs"
-import { createWhitehashClient, type ChainId, type WhitehashToken } from "@whitehash/chain-reader"
+import {
+  createWhitehashClient,
+  listEvmOnchfsFiles,
+  type ChainId,
+  type WhitehashToken,
+} from "@whitehash/chain-reader"
 import {
   ARTWORK_IFRAME_SANDBOX,
   chainSlug,
@@ -13,7 +18,7 @@ import {
 } from "@whitehash/core"
 import { ONCHFS_WORKER_NETWORKS } from "@whitehash/onchfs-sw"
 import { DEFAULT_IPFS_GATEWAYS } from "@whitehash/resolve"
-import { extractCar, writeExtractedCar } from "./car.js"
+import { extractCar, safePath, writeExtractedCar } from "./car.js"
 
 export interface ArchiveOptions {
   addresses: string[]
@@ -43,6 +48,11 @@ export interface ArchivedToken {
   path: string
   artifact: "ipfs" | "onchfs"
   files: number
+  /**
+   * Set when the files were copied from an exact directory listing. A reference
+   * that points at no local file then never existed in the artwork either.
+   */
+  listing?: "complete"
   /**
    * Provider-observed normalized state captured while the archive was made.
    * This is comparison evidence, not a signature or a historical chain proof.
@@ -119,6 +129,8 @@ export interface OnchainTokenReader {
 export interface VerifyArchiveOnchainOptions {
   /** Inject a configured Whitehash client or deterministic test reader. */
   client?: OnchainTokenReader
+  /** IPFS gateways for the default client. Ignored when `client` is given. */
+  gateways?: string[]
 }
 
 function safeSegment(value: string): string {
@@ -233,7 +245,13 @@ async function archiveOnchfs(
   artifactDir: string,
 ): Promise<number> {
   const read = onchfsResolver(token.chain)
-  const queue = [initialPath || "index.html"]
+  // Ethereum and Base expose the directory itself, which is exact. Elsewhere,
+  // follow the references found in the code, starting from the entry file.
+  const listed = isEvmChain(token.chain)
+    ? await listEvmOnchfsFiles(token.chain, cid, { resolver: { ipfsGateways: [], onchfs: null } })
+    : null
+  const entry = initialPath || "index.html"
+  const queue = listed ? listed.map(path => safePath(path || entry)) : [entry]
   const visited = new Set<string>()
   while (queue.length > 0) {
     const path = queue.shift()!
@@ -253,7 +271,7 @@ async function archiveOnchfs(
     const destination = join(artifactDir, path)
     await mkdir(dirname(destination), { recursive: true })
     await writeFile(destination, content)
-    for (const referenced of referencedPaths(content, path)) queue.push(referenced)
+    if (!listed) for (const referenced of referencedPaths(content, path)) queue.push(referenced)
   }
   return visited.size
 }
@@ -360,7 +378,8 @@ export async function verifyArchive(root: string): Promise<{ tokens: number; fil
           if (!target.startsWith(resolve(artifactDir) + sep)) {
             throw new Error(`Artifact reference escapes its folder: ${value}`)
           }
-          await stat(target)
+          // Integrity hashes below still catch a file that went missing.
+          if (token.listing !== "complete") await stat(target)
         }
       }
     }
@@ -460,7 +479,7 @@ export async function verifyArchiveOnchain(
   const client =
     options.client ??
     createWhitehashClient({
-      resolver: { ipfsGateways: [...DEFAULT_IPFS_GATEWAYS], onchfs: null },
+      resolver: { ipfsGateways: options.gateways ?? [...DEFAULT_IPFS_GATEWAYS], onchfs: null },
     })
   const tokens: OnchainTokenVerification[] = []
   for (const archived of manifest.tokens) {
@@ -505,7 +524,10 @@ export async function verifyArchiveOnchain(
       })
       continue
     }
-    if (isEvmChain(archived.chain) && current.raw === null) {
+    // Contract recovery is a complete reading of the render state, but only when
+    // the contract also names the generator code.
+    const recovered = current.recoveredFrom === "contract" && current.artifactUri !== null
+    if (isEvmChain(archived.chain) && current.raw === null && !recovered) {
       tokens.push({
         chain: archived.chain,
         contract: archived.contract,
@@ -607,7 +629,16 @@ async function writeArchive(options: WriteArchiveOptions): Promise<ArchiveManife
   const archived: ArchivedToken[] = []
   for (const [index, token] of options.tokens.entries()) {
     const generatorUri = token.generatorUri ?? token.artifactUri
-    if (!generatorUri) continue
+    if (!generatorUri) {
+      options.onProgress?.(
+        `[${index + 1}/${options.tokens.length}] ${token.name ?? `${token.contract} #${token.tokenId}`} skipped: ${
+          token.recoveredFrom === "contract"
+            ? "its metadata is offline and the contract does not reference the generator code"
+            : "no generator found"
+        }`,
+      )
+      continue
+    }
     const parts = contentParts(generatorUri)
     const localPath = `${safeSegment(token.chain)}/${safeSegment(token.contract)}/${safeSegment(token.tokenId)}`
     const tokenDir = join(outDir, localPath)
@@ -625,6 +656,9 @@ async function writeArchive(options: WriteArchiveOptions): Promise<ArchiveManife
     }
     await mkdir(artifactDir, { recursive: true })
     options.onProgress?.(`[${index + 1}/${options.tokens.length}] ${token.name ?? localPath}`)
+    if (token.recoveredFrom === "contract") {
+      options.onProgress?.("  metadata offline; rebuilt seed and generator from contract state")
+    }
     await writeFile(join(tokenDir, "metadata.json"), stringify(token.raw))
     await writeFile(join(tokenDir, "provenance.json"), stringify(provenance))
     await archiveImage(token, "thumbnail", token.thumbnailUri, tokenDir, options.fetchUri).catch(
@@ -656,6 +690,9 @@ async function writeArchive(options: WriteArchiveOptions): Promise<ArchiveManife
       path: localPath,
       artifact: parts.scheme,
       files,
+      ...(parts.scheme === "onchfs" && isEvmChain(token.chain)
+        ? { listing: "complete" as const }
+        : {}),
       provenance,
     })
   }
@@ -680,18 +717,25 @@ export async function archiveWallets(options: ArchiveOptions): Promise<ArchiveMa
     resolver: { ipfsGateways: gateways, onchfs: null },
   })
   const discovered = new Map<string, WhitehashToken>()
+  const failures: string[] = []
   for (const address of options.addresses) {
     options.onProgress?.(`Reading ${address}`)
     const tokens = await client.getWalletTokens(address, {
       chains: options.chains,
-      onProgress: event => options.onProgress?.(`  ${event.chain}: ${event.message}`),
+      onProgress: event => {
+        if (event.error) failures.push(`${address} on ${event.chain}: ${event.error}`)
+        options.onProgress?.(`  ${event.chain}: ${event.message}`)
+      },
     })
     for (const token of tokens)
       discovered.set(`${token.chain}/${token.contract}/${token.tokenId}`, token)
   }
   const selected = [...discovered.values()].slice(0, options.limit)
-  if (selected.length === 0) throw new Error("No supported artwork tokens found")
-  return writeArchive({
+  const incomplete = `Some chains could not be read, so tokens may be missing:\n${failures.join("\n")}`
+  if (selected.length === 0) {
+    throw new Error(failures.length > 0 ? incomplete : "No supported artwork tokens found")
+  }
+  const manifest = await writeArchive({
     tokens: selected,
     addresses: options.addresses,
     outDir: options.outDir,
@@ -700,6 +744,8 @@ export async function archiveWallets(options: ArchiveOptions): Promise<ArchiveMa
     fetchUri: client.fetchUri,
     onProgress: options.onProgress,
   })
+  if (failures.length > 0) options.onProgress?.(`Warning: ${incomplete}`)
+  return manifest
 }
 
 /** Read exactly one normalized token and preserve it as a verified offline archive. */

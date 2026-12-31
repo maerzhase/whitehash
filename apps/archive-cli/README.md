@@ -56,6 +56,19 @@ npx @whitehash/archive \
   --out ./public/token.json
 ```
 
+## Use your own IPFS gateway
+
+Every command that reads artwork or metadata accepts `--gateway <url>`, which replaces the
+default public gateways. Repeat it to add fallbacks in order. Archiving needs a gateway
+that serves CAR files.
+
+```bash
+npx @whitehash/archive \
+  "https://www.fxhash.xyz/gentk/KT1KEa8z6vWXDJrVqtMrAeDVzsvxat3kHaCE-16333" \
+  --gateway http://localhost:8080 \
+  --gateway https://ipfs.filebase.io
+```
+
 ## Choose a task
 
 For one project, write a portable JSON index:
@@ -221,6 +234,15 @@ Options:
 - `--chains <ids>`: comma-separated chain IDs or `tezos`, `ethereum`, `base` aliases.
 - `--out <dir>`: output directory (default `whitehash-archive`).
 - `--limit <n>`: archive at most this many discovered tokens, useful for sampling.
+- `--gateway <url>`: use this IPFS gateway instead of the defaults; repeatable.
+
+If a chain cannot be read, the command warns that tokens may be missing. It fails when
+nothing could be read, rather than reporting an empty wallet.
+
+When an Ethereum or Base token's metadata is offline, its seed and on-chain generator are
+rebuilt from contract state. `metadata.json` is then `null`, and previews are missing.
+Tokens whose contract does not reference the generator code are skipped with a message.
+On-chain (onchfs) artwork on these chains is copied from its exact directory listing.
 
 The command never deletes its output directory. It replaces files it owns and preserves
 unrelated files. Publication is not enabled yet.
@@ -276,7 +298,7 @@ available. Ownership is mutable and is not captured by the archive token model, 
 explicitly not checked. Public RPCs/indexers and content gateways are trust dependencies;
 the result is not a signed proof or provider consensus.
 
-Programmatic callers use `verifyArchiveOnchain(root, { client? })` and receive the same
+Programmatic callers use `verifyArchiveOnchain(root, { client?, gateways? })` and receive the same
 structured statuses and per-field checks. Inject a configured Whitehash client to choose
 infrastructure or to run deterministic local tests.
 

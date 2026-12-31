@@ -183,7 +183,7 @@ function unixFsData(bytes: Uint8Array): { type: number; data: Uint8Array } {
   return { type, data }
 }
 
-function safePath(path: string): string {
+export function safePath(path: string): string {
   const normalized = path.replaceAll("\\", "/").replace(/^\/+/, "")
   if (!normalized || normalized.split("/").some(part => part === "..")) {
     throw new Error(`Unsafe archive path: ${path}`)

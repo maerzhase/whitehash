@@ -84,6 +84,7 @@ export {
   getLogsAdaptive,
   makeEvmPublicClient,
 } from "./evm.js"
+export { listEvmOnchfsFiles } from "./onchfs.js"
 export { tzktFetch, tzktBaseUrl } from "./tezos.js"
 export { blockscoutBaseUrl, bsFetch } from "./blockscout.js"
 export {

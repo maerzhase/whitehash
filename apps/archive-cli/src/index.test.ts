@@ -22,6 +22,36 @@ describe("archive CLI arguments", () => {
     })
   })
 
+  it("collects repeated gateways for any command that reads content", () => {
+    expect(
+      parseArgs([
+        tezosUrl,
+        "--gateway",
+        "https://one.example/ipfs/",
+        "--gateway",
+        "http://localhost:8080",
+      ]),
+    ).toMatchObject({
+      kind: "save-token",
+      gateways: ["https://one.example", "http://localhost:8080"],
+    })
+    expect(parseArgs(["wallet", "tz1abc", "--gateway", "https://one.example"])).toMatchObject({
+      kind: "archive",
+      addresses: ["tz1abc"],
+      gateways: ["https://one.example"],
+    })
+    expect(parseArgs([tezosUrl])).not.toHaveProperty("gateways")
+  })
+
+  it("rejects unusable gateway options", () => {
+    expect(() => parseArgs([tezosUrl, "--gateway"])).toThrow("Expected a URL after --gateway")
+    expect(() => parseArgs([tezosUrl, "--gateway", "ipfs.example"])).toThrow("gateway URL")
+    expect(() => parseArgs([tezosUrl, "--gateway", "ftp://ipfs.example"])).toThrow("http or https")
+    expect(() => parseArgs(["verify", "./a", "--gateway", "https://one.example"])).toThrow(
+      "together with --onchain",
+    )
+  })
+
   it("archives an identity-bearing Tezos URL through shorthand or save", () => {
     const expected = {
       kind: "save-token",

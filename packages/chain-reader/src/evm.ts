@@ -19,7 +19,6 @@ import {
   zeroAddress,
 } from "viem"
 import { genArtAbi, issuerFactoryAbi } from "./abis.js"
-import { normalizeMetadata } from "./metadata.js"
 import { EVM_NETWORKS } from "./networks.js"
 import type {
   ChainId,
@@ -37,6 +36,9 @@ type EvmChain = Extract<ChainId, `eip155:${string}`>
 // stricter. (Verified July 2026: base.org / drpc reject >10k.)
 const DEFAULT_LOG_CHUNK = 9_000
 const MULTICALL_BATCH = 500
+// A gateway that accepts a request but never answers must not hold up contract
+// recovery indefinitely.
+const METADATA_TIMEOUT_MS = 30_000
 
 export function isEvmAddress(address: string): boolean {
   return isAddress(address)
@@ -449,44 +451,14 @@ export async function getEvmWalletTokensViaRpc(
     found: owned.length,
   })
 
-  // 4. tokenURI for owned tokens, then fetch + normalize metadata.
-  const tokens: WhitehashToken[] = []
-  for (const batch of chunked(owned, MULTICALL_BATCH)) {
-    const uriResults = await client.multicall({
-      allowFailure: true,
-      multicallAddress: network.multicall3,
-      contracts: batch.map(c => ({
-        address: c.contract,
-        abi: genArtAbi,
-        functionName: "tokenURI" as const,
-        args: [BigInt(c.tokenId)],
-      })),
-    })
-    await Promise.all(
-      batch.map(async (c, i) => {
-        const uriRes = uriResults[i]
-        const metadataUri = uriRes && uriRes.status === "success" ? (uriRes.result as string) : null
-        const rawMeta = await fetchEvmMetadata(metadataUri, config)
-        const norm = normalizeMetadata(rawMeta ?? {})
-        tokens.push({
-          chain,
-          contract: c.contract,
-          tokenId: c.tokenId,
-          name: norm.name,
-          description: norm.description,
-          iterationHash: norm.iterationHash,
-          artifactUri: norm.artifactUri,
-          displayUri: norm.displayUri,
-          thumbnailUri: norm.thumbnailUri,
-          generatorUri: norm.generatorUri,
-          attributes: norm.attributes,
-          assigned: norm.assigned && metadataUri !== null,
-          metadataUri,
-          raw: rawMeta,
-        })
-      }),
-    )
-  }
+  // 4. Fetch metadata, falling back to contract state where it is unavailable.
+  const { buildEvmTokensRefreshingStale } = await import("./blockscout.js")
+  const tokens = await buildEvmTokensRefreshingStale(
+    chain,
+    config,
+    owned.map(token => ({ ...token, metadata: null })),
+    onProgress,
+  )
 
   onProgress?.({ chain, phase: "done", message: "Done", found: tokens.length })
   return tokens
@@ -537,7 +509,9 @@ export async function fetchEvmMetadata(
       return JSON.parse(json) as Record<string, unknown>
     }
     const { fetchWithGatewayFallback } = await import("@whitehash/resolve")
-    const res = await fetchWithGatewayFallback(metadataUri, config.resolver)
+    const res = await fetchWithGatewayFallback(metadataUri, config.resolver, {
+      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+    })
     return (await res.json()) as Record<string, unknown>
   } catch {
     return null

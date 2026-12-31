@@ -16,4 +16,7 @@ export const genArtAbi = parseAbi([
   "function tokenURI(uint256 tokenId) view returns (string)",
   "function balanceOf(address owner) view returns (uint256)",
   "function totalSupply() view returns (uint256)",
+  "function name() view returns (string)",
+  "function genArtInfo(uint256 tokenId) view returns (address minter, bytes32 seed, bytes fxParams)",
+  "function metadataInfo() view returns (bytes baseURI, address onchainPointer)",
 ])
