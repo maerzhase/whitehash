@@ -1,5 +1,13 @@
 # @whitehash/market
 
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies [639f621]
+  - @whitehash/core@0.0.3
+  - @whitehash/chain-reader@0.0.6
+
 ## 0.0.2
 
 ### Patch Changes
