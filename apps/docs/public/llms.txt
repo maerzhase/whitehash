@@ -17,7 +17,7 @@ The normal data path is:
 5. Display a preview with gateway fallback, including pre-hydration failures or run the original generator in a sandboxed iframe. With multiple IPFS gateways, `useArtworkFrame` checks them in order with CORS-enabled HEAD requests before navigating. The default gateways are `https://ipfs.orbitor.dev` and `https://eu.orbitor.dev`; `ipfs.io` and `dweb.link` no longer serve content to apps, and some other gateways serve images but block artwork scripts.
 6. Optionally control the generator with a new seed and declared fx(params), or archive its assets for offline replay.
 
-The toolkit does not use an fxhash-hosted endpoint as a default or fallback. Public TzKT and Blockscout instances are supported as replaceable indexers; direct JSON-RPC is available for EVM ownership reads; IPFS gateway order is configurable; and onchfs content can be read client-side with a service worker or through the included self-hostable proxy.
+The toolkit does not use an fxhash-hosted endpoint as a default or fallback. Public TzKT and Blockscout instances are supported as replaceable indexers; direct JSON-RPC is available for EVM ownership reads; IPFS gateway order is configurable; the bundled Tezos Ghostnet endpoints are offline, so Ghostnet reads need your own `tzkt` URL; and onchfs content can be read client-side with a service worker or through the included self-hostable proxy.
 
 ## Choose an integration layer
 

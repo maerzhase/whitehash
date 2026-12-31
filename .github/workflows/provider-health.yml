@@ -1,0 +1,61 @@
+name: Provider health
+
+on:
+  schedule:
+    - cron: "43 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: provider-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@whitehash/chain-reader^..." build
+      # An outage must survive a second look five minutes later to count.
+      - name: Check providers and real tokens
+        id: check
+        run: |
+          code=0
+          pnpm --filter @whitehash/chain-reader providers:check \
+            --recheck-after 300 --output "$RUNNER_TEMP/health" || code=$?
+          # No report means the checker itself broke, which must fail this run.
+          cat "$RUNNER_TEMP/health/report.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "failed=$([ "$code" -eq 0 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+      # The issue is the alert. This run stays green once the issue is up to date.
+      - name: Open, update, or close the alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSIGNEE: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED: ${{ steps.check.outputs.failed }}
+        run: |
+          title="Public provider check is failing"
+          if [ "$FAILED" = "false" ]; then
+            .github/scripts/alert-issue.sh resolve "$title"
+            exit 0
+          fi
+          {
+            echo "The daily check could not use something whitehash depends on, twice, five minutes apart. [Latest run]($RUN_URL)"
+            echo
+            cat "$RUNNER_TEMP/health/report.md"
+            echo
+            echo "This issue is updated by each run and closes itself when everything passes. To check locally: \`pnpm --filter @whitehash/chain-reader providers:check\`"
+          } > "$RUNNER_TEMP/body.md"
+          .github/scripts/alert-issue.sh open "$title" "$RUNNER_TEMP/body.md" "$(cat "$RUNNER_TEMP/health/key.txt")"

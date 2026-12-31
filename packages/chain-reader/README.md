@@ -60,8 +60,13 @@ Two interchangeable sources, selected via `evm.ownershipSource`:
 - **`"rpc"`** — fully trustless Transfer-log scan over plain JSON-RPC. Keyless public RPCs
   cap `eth_getLogs` at ~10,000 blocks, so full-history scans are slow without an
   archive-capable RPC (`evm.rpcs`). Used automatically as fallback when Blockscout is
-  unreachable. Committed snapshots (`snapshots/*.json`, regenerate via `snapshot:update`)
-  and `evm.maxBlock` bound the work.
+  unreachable. Committed snapshots (`snapshots/*.json`) and `evm.maxBlock` bound the work.
+
+The snapshots list every fxhash collection on each EVM network up to a scanned block. A
+weekly workflow extends them and proposes the result in a pull request. To do it by hand,
+run `pnpm build` and then `pnpm --filter @whitehash/chain-reader snapshot:update`. It uses
+its own list of RPCs, because most keyless defaults refuse historical `eth_getLogs`, and it
+refuses to write a snapshot that is empty or lacks a known collection.
 
 `getWalletTokens()` keeps the results of every chain it could read and reports a failed
 chain through `onProgress` (`event.error`). It rejects when no chain could be read, so an

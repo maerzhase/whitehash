@@ -85,6 +85,26 @@ export async function getLogsAdaptive<T>(
   return out
 }
 
+/** Convert decoded `ProjectCreated` logs into snapshot entries. */
+export function collectionsFromProjectLogs(
+  logs: readonly {
+    args: { _projectId?: bigint; _genArtToken?: Address }
+    blockNumber: bigint | null
+  }[],
+): EvmSnapshotCollection[] {
+  const collections: EvmSnapshotCollection[] = []
+  for (const log of logs) {
+    const token = log.args._genArtToken
+    if (!token) continue
+    collections.push({
+      address: getAddress(token),
+      projectId: log.args._projectId?.toString() ?? "",
+      createdAtBlock: Number(log.blockNumber ?? 0n),
+    })
+  }
+  return collections
+}
+
 /**
  * Discover all FxGenArt721 collections created between `fromBlock` and the
  * chain head. Used by the snapshot script; also called incrementally at read
@@ -116,19 +136,11 @@ export async function discoverEvmCollections(
     chunk,
   )
 
-  const collections: EvmSnapshotCollection[] = []
-  for (const log of logs) {
-    const token = log.args._genArtToken
-    const projectId = log.args._projectId
-    if (!token) continue
-    collections.push({
-      address: getAddress(token),
-      projectId: projectId?.toString() ?? "",
-      createdAtBlock: Number(log.blockNumber ?? 0n),
-    })
+  return {
+    chainId: chain,
+    lastScannedBlock: Number(head),
+    collections: collectionsFromProjectLogs(logs),
   }
-
-  return { chainId: chain, lastScannedBlock: Number(head), collections }
 }
 
 async function loadSnapshot(

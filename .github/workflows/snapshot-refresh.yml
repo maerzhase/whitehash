@@ -6,30 +6,22 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  issues: write
+  pull-requests: write
 
 concurrency:
   group: evm-snapshot-refresh
   cancel-in-progress: false
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
 jobs:
   refresh:
-    name: Refresh ${{ matrix.chain }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - chain: eip155:1
-            file: eip155-1.json
-          - chain: eip155:11155111
-            file: eip155-11155111.json
-          - chain: eip155:8453
-            file: eip155-8453.json
-          - chain: eip155:84532
-            file: eip155-84532.json
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -40,20 +32,35 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @whitehash/chain-reader snapshot:update ${{ matrix.chain }}
-      - name: Summarize refresh
-        shell: bash
+      # The script imports workspace packages from their dist directories.
+      - run: pnpm --filter "@whitehash/chain-reader^..." build
+      - name: Refresh snapshots
+        id: refresh
         run: |
-          snapshot="packages/chain-reader/snapshots/${{ matrix.file }}"
-          if git diff --quiet -- "$snapshot"; then
-            echo "No snapshot change for ${{ matrix.chain }}." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "A refreshed ${{ matrix.chain }} snapshot is attached to this run for review." >> "$GITHUB_STEP_SUMMARY"
-            git diff --stat -- "$snapshot" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: evm-snapshot-${{ strategy.job-index }}
-          path: packages/chain-reader/snapshots/${{ matrix.file }}
-          if-no-files-found: error
-          retention-days: 14
+          set -o pipefail
+          pnpm --filter @whitehash/chain-reader snapshot:update 2>&1 | tee "$RUNNER_TEMP/refresh.log"
+      # One network can fail while others produced a good snapshot, so continue.
+      - name: Validate snapshots
+        id: validate
+        if: ${{ !cancelled() && steps.refresh.conclusion != 'skipped' }}
+        run: pnpm --filter @whitehash/chain-reader test
+      - name: Propose the refreshed snapshots
+        if: ${{ !cancelled() && steps.validate.outcome == 'success' }}
+        run: .github/scripts/propose-snapshots.sh
+      - name: Open or update the alert issue
+        if: failure()
+        env:
+          ASSIGNEE: ${{ github.repository_owner }}
+        run: |
+          {
+            echo "The weekly EVM snapshot refresh failed. [Failed run]($RUN_URL)"
+            echo
+            echo '```text'
+            # Fences in provider output must not end this block early.
+            tail -n 40 "$RUNNER_TEMP/refresh.log" 2>/dev/null | cut -c1-300 | tr -d '`' || true
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          .github/scripts/alert-issue.sh open "EVM snapshot refresh is failing" "$RUNNER_TEMP/body.md" failed
+      - name: Close the alert issue
+        if: success()
+        run: .github/scripts/alert-issue.sh resolve "EVM snapshot refresh is failing"

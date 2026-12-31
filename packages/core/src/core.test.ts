@@ -24,4 +24,8 @@ describe("shared chain catalog", () => {
       "https://rpc.tzbeta.net",
     ])
   })
+  it("does not default to retired public RPCs", () => {
+    const rpcs = CHAIN_DEFINITIONS.flatMap(chain => chain.defaultRpcs)
+    expect(rpcs.filter(url => /llamarpc\.com|rpc\.sepolia\.org/.test(url))).toEqual([])
+  })
 })

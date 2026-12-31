@@ -1,43 +1,52 @@
 /**
- * Regenerate the committed EVM collection snapshots by scanning `ProjectCreated`
- * events from each network's deploy block to head.
+ * Extend the committed EVM collection snapshots with `ProjectCreated` events
+ * up to the current head.
  *
  * Usage:
  *   pnpm --filter @whitehash/chain-reader snapshot:update            # all EVM nets
  *   pnpm --filter @whitehash/chain-reader snapshot:update eip155:8453
  *
- * This is a full historical scan and can take many minutes over public RPCs.
- * Run it periodically (or in CI on a cron) so the viewer only scans recent
- * blocks at load time.
+ * Needs built workspace dependencies (`pnpm build`). A weekly run takes seconds.
+ * Rebuilding an emptied snapshot scans the full history: up to about 25 minutes.
  */
-import { writeFileSync } from "node:fs"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
-import { defaultResolverConfig } from "@whitehash/resolve"
-import { discoverEvmCollections } from "../src/evm.js"
+import { readFileSync, writeFileSync } from "node:fs"
 import { EVM_NETWORKS } from "../src/networks.js"
-import type { ChainId } from "../src/types.js"
-
-const here = dirname(fileURLToPath(import.meta.url))
-const snapshotsDir = join(here, "..", "snapshots")
+import type { EvmSnapshot } from "../src/types.js"
+import { describeError, type EvmChain, HISTORY_RPCS, refreshSnapshot } from "./snapshot.js"
 
 const arg = process.argv[2]
-const chains = (arg ? [arg] : Object.keys(EVM_NETWORKS)) as Extract<ChainId, `eip155:${string}`>[]
+if (arg && !(arg in EVM_NETWORKS)) {
+  console.error(`Unknown EVM chain: ${arg}`)
+  process.exit(1)
+}
+const chains = (arg ? [arg] : Object.keys(EVM_NETWORKS)) as EvmChain[]
 
-const config = { resolver: defaultResolverConfig() }
-
+// One failing network must not discard the others, but it must fail the command.
 for (const chain of chains) {
-  if (!(chain in EVM_NETWORKS)) {
-    console.error(`Unknown EVM chain: ${chain}`)
-    process.exit(1)
-  }
-  console.log(`Scanning ${chain} from block ${EVM_NETWORKS[chain].deployBlock}...`)
+  const file = new URL(`../snapshots/${chain.replace(":", "-")}.json`, import.meta.url)
+  const previous = JSON.parse(readFileSync(file, "utf8")) as EvmSnapshot
   const started = Date.now()
-  const snapshot = await discoverEvmCollections(chain, config)
-  const file = join(snapshotsDir, `${chain.replace(":", "-")}.json`)
-  writeFileSync(file, JSON.stringify(snapshot, null, 2) + "\n")
-  console.log(
-    `  ${snapshot.collections.length} collections, head ${snapshot.lastScannedBlock}, ` +
-      `${((Date.now() - started) / 1000).toFixed(1)}s → ${file}`,
-  )
+  let reported = 0
+  try {
+    const snapshot = await refreshSnapshot(chain, previous, (done, total) => {
+      const percent = Math.floor((done / total) * 10) * 10
+      if (percent > reported) {
+        reported = percent
+        console.log(`  ${chain}: ${percent}% of ${total} ranges`)
+      }
+    })
+    const seconds = ((Date.now() - started) / 1_000).toFixed(1)
+    if (snapshot) {
+      writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`)
+      const added = snapshot.collections.length - previous.collections.length
+      console.log(
+        `${chain}: ${snapshot.collections.length} collections (+${added}), scanned to block ${snapshot.lastScannedBlock} in ${seconds}s`,
+      )
+    } else {
+      console.log(`${chain}: no new collections (${seconds}s)`)
+    }
+  } catch (error) {
+    process.exitCode = 1
+    console.error(`${chain} via ${HISTORY_RPCS[chain].url}: ${describeError(error)}`)
+  }
 }
