@@ -15,5 +15,8 @@ import {
 } from "@whitehash/core"
 ```
 
+`WhitehashToken.recoveredFrom` is `"contract"` when a token's metadata document was
+unavailable and its render fields were rebuilt from contract state.
+
 `CHAIN_DEFINITIONS` is the single source of truth for supported network IDs,
 labels, URL slugs, aliases, onchfs identifiers, and public RPC defaults.

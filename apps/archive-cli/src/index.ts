@@ -34,7 +34,10 @@ Learn one command
   whitehash-archive help token
   whitehash-archive help market
   whitehash-archive help wallet
-  whitehash-archive help verify`
+  whitehash-archive help verify
+
+Every command that reads artwork accepts --gateway <url> to use your own IPFS
+gateway instead of the defaults. Repeat it to add fallbacks in order.`
 
 const SAVE_HELP = `Archive one fxhash token from an identity-bearing URL or Whitehash ref
 
@@ -53,6 +56,8 @@ Options
   --json              Write a portable token JSON index instead of an offline archive
   --out <path>        Output folder in archive mode, or file in JSON mode
   --chain <chain>     Required for EVM identity URLs; accepts a name or full chain ID
+  --gateway <url>     Use this IPFS gateway instead of the defaults; repeat to
+                      add fallbacks in order
   --resolver fxhash   Resolve a slug-only iteration through fxhash's hosted service`
 
 const PROJECT_HELP = `Index one fxhash project
@@ -68,6 +73,8 @@ Examples
 Common options
   --out <file>        Output JSON file (default: project-index-<id>.json)
   --direct            Discover EVM token IDs directly from the contract
+  --gateway <url>     Use this IPFS gateway instead of the defaults; repeat to
+                      add fallbacks in order
   --chain <chain>     Required only for an unprefixed EVM address
 
 Advanced options
@@ -90,6 +97,8 @@ Examples
 Options
   --out <file>        Output JSON file (default: token-index-<id>.json)
   --chain <chain>     Required only for an unprefixed EVM contract
+  --gateway <url>     Use this IPFS gateway instead of the defaults; repeat to
+                      add fallbacks in order
 
 Tezos KT1 contracts imply Tezos mainnet. For EVM, prefix the contract with
 base: or ethereum:, or pass --chain explicitly.`
@@ -110,6 +119,8 @@ Options
                       a .sqlite sibling is written next to it
   --update <file>     Extend an existing market index from its saved cursors
   --json-only         Skip the SQLite artifact
+  --gateway <url>     Use this IPFS gateway instead of the defaults; repeat to
+                      add fallbacks in order
   --chain <chain>     Required only for an unprefixed EVM address
   --source <mode>     EVM discovery: blockscout (default) or rpc. Blockscout
                       needs no archive access; rpc needs an archive-capable RPC
@@ -138,13 +149,15 @@ Examples
 Options
   --chains <chains>    Comma-separated chains to scan
   --out <folder>       Output folder (default: whitehash-archive)
-  --limit <n>          Archive only the first n discovered tokens`
+  --limit <n>          Archive only the first n discovered tokens
+  --gateway <url>      Use this IPFS gateway instead of the defaults; repeat to
+                       add fallbacks in order`
 
 const VERIFY_HELP = `Verify an offline archive
 
 Usage
   whitehash-archive verify <archive-folder>
-  whitehash-archive verify <archive-folder> --onchain
+  whitehash-archive verify <archive-folder> --onchain [--gateway <url>]
 
 Without flags, verify checks local hashes, files, references, and path safety
 without network access. --onchain first runs that unchanged offline verification,
@@ -302,6 +315,8 @@ type Command =
   | ResolveSaveTokenCommand
   | VerifyCommand
   | HelpCommand
+
+type ParsedCommand = Command & { gateways?: string[] }
 
 function positiveInteger(value: string | undefined): number {
   if (value === undefined) usage("Expected a positive number after the option.")
@@ -583,7 +598,7 @@ function parseSaveToken(args: string[]): SaveTokenCommand | ResolveSaveTokenComm
   }
 }
 
-async function runSaveToken(command: SaveTokenCommand): Promise<void> {
+async function runSaveToken(command: SaveTokenCommand & { gateways?: string[] }): Promise<void> {
   if (command.output === "json") {
     console.log(`Indexing ${command.contract} #${command.tokenId} on ${command.chain}`)
     await writeTokenIndex({
@@ -591,6 +606,7 @@ async function runSaveToken(command: SaveTokenCommand): Promise<void> {
       contract: command.contract,
       tokenId: command.tokenId,
       outFile: command.out,
+      gateways: command.gateways,
     })
     console.log(`Wrote token index to ${command.out}`)
     console.log("Next: load the JSON with parseTokenIndex().")
@@ -602,6 +618,7 @@ async function runSaveToken(command: SaveTokenCommand): Promise<void> {
     contract: command.contract,
     tokenId: command.tokenId,
     outDir: command.out,
+    gateways: command.gateways,
     onProgress: message => console.log(message),
   })
   console.log(`Archived ${manifest.tokens.length} token to ${command.out}`)
@@ -610,7 +627,38 @@ async function runSaveToken(command: SaveTokenCommand): Promise<void> {
   )
 }
 
-export function parseArgs(args: string[]): Command {
+function gatewayUrl(value: string | undefined): string {
+  if (!value) usage("Expected a URL after --gateway.")
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    usage(`Expected an IPFS gateway URL such as https://ipfs.example, received "${value}".`)
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    usage(`An IPFS gateway must use http or https, received "${value}".`)
+  }
+  // Accept both a host root and the copy-paste-friendly /ipfs API root.
+  return value.replace(/\/+$/, "").replace(/\/ipfs$/i, "")
+}
+
+/** Parse arguments; `--gateway` is shared by every command that reads content. */
+export function parseArgs(args: string[]): ParsedCommand {
+  const gateways: string[] = []
+  const rest: string[] = []
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === "--gateway") gateways.push(gatewayUrl(args[++index]))
+    else rest.push(args[index]!)
+  }
+  const command = parseCommand(rest)
+  if (gateways.length === 0 || command.kind === "help") return command
+  if (command.kind === "verify" && !command.onchain) {
+    usage("--gateway only applies to verify together with --onchain.")
+  }
+  return { ...command, gateways }
+}
+
+function parseCommand(args: string[]): Command {
   if (args.length === 0 || args[0] === "--help" || args[0] === "-h") {
     return { kind: "help" }
   }
@@ -868,7 +916,7 @@ export async function main(args: string[]): Promise<void> {
   }
   if (command.kind === "verify") {
     if (command.onchain) {
-      const result = await verifyArchiveOnchain(command.root)
+      const result = await verifyArchiveOnchain(command.root, { gateways: command.gateways })
       console.log(formatOnchainResult(result))
       if (result.status !== "match") process.exitCode = 1
       return
@@ -884,6 +932,7 @@ export async function main(args: string[]): Promise<void> {
       chain: command.chain,
       outFile: command.outFile,
       pageSize: command.pageSize,
+      gateways: command.gateways,
       source: command.source,
       onProgress: message => console.log(message),
     })
@@ -921,6 +970,7 @@ export async function main(args: string[]): Promise<void> {
       outFile,
       update: command.update,
       jsonOnly: command.jsonOnly,
+      gateways: command.gateways,
       source: command.source,
       onProgress: message => progress.report(message),
     }).finally(() => progress.done())
@@ -966,6 +1016,7 @@ export async function main(args: string[]): Promise<void> {
       ...token,
       output: command.output,
       out,
+      gateways: command.gateways,
     })
     return
   }

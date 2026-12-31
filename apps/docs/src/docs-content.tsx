@@ -1916,6 +1916,13 @@ const current = ref
 
 npx @whitehash/archive verify ./whitehash-token-16333`}
           />
+          <Callout className="mt-5">
+            Add <code>--gateway https://ipfs.example</code> to use your own IPFS gateway instead of
+            the defaults, and repeat it for fallbacks. When an Ethereum or Base token&rsquo;s
+            metadata is offline, the CLI rebuilds its seed and on-chain generator from the contract.
+            Preview images and attributes cannot be recovered, and tokens whose contract does not
+            reference the code are skipped.
+          </Callout>
           <div className="docs-prose mt-5">
             <p>
               The ordinary <code>verify</code> command is deterministic and offline: it checks

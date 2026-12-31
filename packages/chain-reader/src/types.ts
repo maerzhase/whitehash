@@ -68,6 +68,8 @@ export interface ProgressEvent {
   message: string
   /** Tokens found so far on this chain, when known. */
   found?: number
+  /** Set on the final event of a chain that could not be read. */
+  error?: string
 }
 
 export type ProgressCallback = (event: ProgressEvent) => void

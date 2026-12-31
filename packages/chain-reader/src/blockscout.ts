@@ -14,6 +14,7 @@ import { getAddress } from "viem"
 import { fetchEvmMetadata, readTokenUris } from "./evm.js"
 import { normalizeMetadata } from "./metadata.js"
 import { EVM_NETWORKS } from "./networks.js"
+import { recoverEvmTokens } from "./recovery.js"
 import type {
   ChainId,
   ChainReaderConfig,
@@ -250,7 +251,7 @@ export async function buildEvmTokensRefreshingStale(
     )
   }
 
-  return items.map((o, i) => {
+  const tokens = items.map((o, i): WhitehashToken => {
     let rawMeta = o.metadata
     let metadataUri: string | null = null
     if (refreshedUris.has(i)) {
@@ -275,5 +276,50 @@ export async function buildEvmTokensRefreshingStale(
       metadataUri,
       raw: rawMeta,
     }
+  })
+
+  await recoverUnavailableTokens(chain, config, tokens, onProgress)
+  return tokens
+}
+
+/** Fill in tokens whose metadata is lost or still a placeholder, in place. */
+async function recoverUnavailableTokens(
+  chain: EvmChain,
+  config: ChainReaderConfig,
+  tokens: WhitehashToken[],
+  onProgress?: ProgressCallback,
+): Promise<void> {
+  const missing = tokens.filter(token => !token.assigned || !token.artifactUri)
+  if (missing.length === 0) return
+  onProgress?.({
+    chain,
+    phase: "metadata",
+    message: `Recovering ${missing.length} token(s) from contract state`,
+  })
+  let recovered: Awaited<ReturnType<typeof recoverEvmTokens>>
+  try {
+    recovered = await recoverEvmTokens(chain, config, missing)
+  } catch (err) {
+    // The metadata result is still valid on its own; recovery only adds to it.
+    onProgress?.({
+      chain,
+      phase: "metadata",
+      message: `Contract recovery unavailable: ${err instanceof Error ? err.message : err}`,
+    })
+    return
+  }
+  missing.forEach((token, i) => {
+    const state = recovered[i]
+    if (!state) return
+    const placeholder = !token.assigned
+    if (!placeholder && !state.artifactUri) return // nothing to add to the metadata
+    // A placeholder's name and description describe the wait, not the artwork.
+    token.name = placeholder ? state.name : (token.name ?? state.name)
+    if (placeholder) token.description = null
+    token.iterationHash = state.iterationHash
+    token.artifactUri = state.artifactUri
+    token.generatorUri = state.generatorUri ?? token.generatorUri
+    token.assigned = true
+    token.recoveredFrom = "contract"
   })
 }

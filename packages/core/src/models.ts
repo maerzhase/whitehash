@@ -33,6 +33,12 @@ export interface WhitehashToken {
   metadataUri: string | null
   /** Untouched source metadata JSON. */
   raw: unknown
+  /**
+   * Set to `"contract"` when the token's metadata document was unavailable and
+   * its render fields were rebuilt from contract state. Preview images, the
+   * description, and attributes cannot be recovered this way.
+   */
+  recoveredFrom?: "contract"
 }
 
 /** Common shape returned by onchfs-js resolvers. */
