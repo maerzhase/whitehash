@@ -1,8 +1,17 @@
-// Installs the packed packages in an empty project and imports every entry point.
-// Published packages support an older Node.js than the build tools do, so CI runs
-// `pack` on the build version and `verify` on the oldest supported one.
+// Installs the packed packages in an empty project, checks that every file named in
+// `exports` was published, and imports every JavaScript entry point. Published packages
+// support an older Node.js than the build tools do, so CI runs `pack` on the build
+// version and `verify` on the oldest supported one.
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -55,6 +64,8 @@ async function verify() {
         if (version && !version.startsWith("workspace:")) peers[name] = version
       }
     }
+    // Newer Puppeteer releases in the peer range need a newer Node.js than we support.
+    peers["puppeteer-core"] = "24.43.1"
     writeFileSync(
       path.join(project, "package.json"),
       JSON.stringify({
@@ -83,6 +94,12 @@ async function verify() {
     for (const { manifest } of published) {
       const installed = path.join(project, "node_modules", manifest.name)
       for (const [entry, target] of Object.entries(manifest.exports ?? {})) {
+        const files = typeof target === "string" ? [target] : Object.values(target)
+        for (const file of new Set(files)) {
+          if (!file.includes("*") && !existsSync(path.join(installed, file))) {
+            failures.push(`${manifest.name}: ${file} is missing from the package`)
+          }
+        }
         if (typeof target === "string" || !target.import?.endsWith(".js")) continue
         const name = path.posix.join(manifest.name, entry)
         const file = pathToFileURL(path.join(installed, target.import)).href

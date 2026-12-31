@@ -113,7 +113,8 @@ Run these commands sequentially. Build-dependent Turbo tasks can clean and read
 the same package output directories.
 
 The build tools need a newer Node.js than the published packages do. CI packs
-the packages and imports every entry point on Node.js 20.19. To run that check
+the packages, checks that every exported file is present, and imports every
+JavaScript entry point on Node.js 20.19. To run that check
 on your current Node.js version, use `pnpm check-packed` after a build.
 
 This project uses:

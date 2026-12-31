@@ -110,14 +110,33 @@ describe("Dialog", () => {
   })
 })
 
-describe("Tooltip", () => {
-  it("renders its content when open", async () => {
+describe("Controlled Dialog", () => {
+  it("reports dismissal and stays open until the owner closes it", async () => {
+    const changes: boolean[] = []
     await render(
-      <Tooltip open>
+      <Dialog open onOpenChange={open => changes.push(open)}>
+        <Dialog.Content>
+          <Dialog.Title>Details</Dialog.Title>
+        </Dialog.Content>
+      </Dialog>,
+    )
+    await press("Escape")
+    expect(changes).toEqual([false])
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+})
+
+describe("Tooltip", () => {
+  it("opens when its trigger receives keyboard focus", async () => {
+    await render(
+      <Tooltip>
         <Tooltip.Trigger>Info</Tooltip.Trigger>
         <Tooltip.Content>Stored on chain</Tooltip.Content>
       </Tooltip>,
     )
+    expect(document.body.textContent).not.toContain("Stored on chain")
+    await press("Tab")
+    await act(async () => container.querySelector("button")?.focus())
     expect(document.body.textContent).toContain("Stored on chain")
   })
 })
