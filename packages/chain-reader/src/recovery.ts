@@ -53,13 +53,15 @@ export function buildEvmArtifactUri(input: {
  * Recover tokens from contract state. Order-preserving; an entry is null when
  * the token has no seed yet or its contract does not expose these reads.
  * Rejects only when the RPC itself fails. `folders` is as in
- * `fetchEvmMetadata`.
+ * `fetchEvmMetadata`. With `onOpenFormError`, a failure that affects only open
+ * form tokens is passed to it, and the other tokens are still returned.
  */
 export async function recoverEvmTokens(
   chain: EvmChain,
   config: ChainReaderConfig,
   items: { contract: string; tokenId: string }[],
   folders?: FolderHistory,
+  onOpenFormError?: (error: unknown) => void,
 ): Promise<(RecoveredEvmToken | null)[]> {
   if (items.length === 0) return []
   const client = makeEvmPublicClient(chain, config)
@@ -131,15 +133,20 @@ export async function recoverEvmTokens(
   // Contracts from the open form factory answer different reads.
   const rest = items.flatMap((_, index) => (output[index] ? [] : [index]))
   if (rest.length > 0 && EVM_NETWORKS[chain].openFormFactory) {
-    const recovered = await recoverOpenFormTokens(
-      client,
-      chain,
-      rest.map(index => items[index]!),
-      uri => fetchEvmMetadata(uri, config, folders),
-    )
-    rest.forEach((index, position) => {
-      output[index] = recovered[position] ?? null
-    })
+    try {
+      const recovered = await recoverOpenFormTokens(
+        client,
+        chain,
+        rest.map(index => items[index]!),
+        uri => fetchEvmMetadata(uri, config, folders),
+      )
+      rest.forEach((index, position) => {
+        output[index] = recovered[position] ?? null
+      })
+    } catch (error) {
+      if (!onOpenFormError) throw error
+      onOpenFormError(error)
+    }
   }
   return output
 }

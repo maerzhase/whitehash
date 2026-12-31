@@ -323,16 +323,16 @@ async function recoverUnavailableTokens(
     phase: "metadata",
     message: `Recovering ${missing.length} token(s) from contract state`,
   })
+  // The metadata result is still valid on its own; recovery only adds to it.
+  const reportUnavailable = (err: unknown): void => {
+    const message = `Contract recovery unavailable: ${err instanceof Error ? err.message : err}`
+    onProgress?.({ chain, phase: "metadata", message, error: message })
+  }
   let recovered: Awaited<ReturnType<typeof recoverEvmTokens>>
   try {
-    recovered = await recoverEvmTokens(chain, config, missing, folders)
+    recovered = await recoverEvmTokens(chain, config, missing, folders, reportUnavailable)
   } catch (err) {
-    // The metadata result is still valid on its own; recovery only adds to it.
-    onProgress?.({
-      chain,
-      phase: "metadata",
-      message: `Contract recovery unavailable: ${err instanceof Error ? err.message : err}`,
-    })
+    reportUnavailable(err)
     return
   }
   missing.forEach((token, i) => {

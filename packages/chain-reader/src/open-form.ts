@@ -118,9 +118,12 @@ export async function recoverOpenFormTokens(
       const [, , uri, last] = info.result as readonly [string, string, string, bigint, string]
       if (!uri) return
       // Once a version is finalized the location is a directory of token files.
-      const metadata =
-        (await fetchMetadata(uri)) ??
-        (last > 0n ? await fetchMetadata(`${uri}/${last}/metadata.json`) : null)
+      // Asked together, because each wait for a lost folder is long.
+      const [project, token] = await Promise.all([
+        fetchMetadata(uri),
+        last > 0n ? fetchMetadata(`${uri}/${last}/metadata.json`) : null,
+      ])
+      const metadata = project ?? token
       code.set(key, versionCode(metadata))
     }),
   )

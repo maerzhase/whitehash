@@ -96,7 +96,7 @@ describe("fetchEvmMetadata", () => {
     }
   })
 
-  it("keeps reading a folder that served a file, however many others time out", async () => {
+  it("keeps reading a folder that served a file when others time out", async () => {
     const folders: FolderHistory = new Map()
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

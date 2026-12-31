@@ -546,13 +546,15 @@ const ipfsRoot = (uri: string): string | undefined => /^ipfs:\/\/([^/?#]+)/.exec
 /** What related metadata reads learned about each IPFS folder. */
 export type FolderHistory = Map<string, { served: boolean; timeouts: number }>
 
-/** One timeout can be a slow file; a folder that never answers twice is gone. */
-const TIMEOUTS_BEFORE_SKIPPING = 2
+/**
+ * Timeouts in a row before the rest of a folder is skipped. One can be a slow
+ * file. A folder that served files gets more, but not an unlimited wait.
+ */
+const MAX_TIMEOUTS = { neverServed: 2, served: 16 }
 
 /**
  * Read a metadata document, or null when it is unavailable. Share one `folders`
- * map across related reads to stop waiting for IPFS folders that are gone. A
- * folder that served any file is never skipped.
+ * map across related reads to stop waiting for IPFS folders that are gone.
  */
 export async function fetchEvmMetadata(
   metadataUri: string | null,
@@ -562,12 +564,13 @@ export async function fetchEvmMetadata(
   if (!metadataUri) return null
   const root = ipfsRoot(metadataUri)
   const known = root ? folders?.get(root) : undefined
-  if (known && !known.served && known.timeouts >= TIMEOUTS_BEFORE_SKIPPING) return null
+  const limit = known?.served ? MAX_TIMEOUTS.served : MAX_TIMEOUTS.neverServed
+  if (known && known.timeouts >= limit) return null
   const record = (served: boolean): void => {
     if (!root || !folders) return
     const folder = folders.get(root) ?? { served: false, timeouts: 0 }
-    if (served) folder.served = true
-    else folder.timeouts++
+    folder.served ||= served
+    folder.timeouts = served ? 0 : folder.timeouts + 1
     folders.set(root, folder)
   }
   const signal = AbortSignal.timeout(METADATA_TIMEOUT_MS)

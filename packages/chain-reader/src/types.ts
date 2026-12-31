@@ -70,7 +70,7 @@ export interface ProgressEvent {
   message: string
   /** Tokens found so far on this chain, when known. */
   found?: number
-  /** Set when a chain, or part of it, could not be read, so tokens may be missing. */
+  /** Set when a chain, or part of it, could not be read, so tokens or their artwork may be missing. */
   error?: string
 }
 

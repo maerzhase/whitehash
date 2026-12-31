@@ -74,7 +74,8 @@ its own list of RPCs, because most keyless defaults refuse historical `eth_getLo
 refuses to write a snapshot that is empty or lacks a known collection.
 
 `getWalletTokens()` keeps the results of every chain it could read and reports a failed
-chain through `onProgress` (`event.error`), or that open form projects could not be listed. It rejects when no chain could be read, so an
+chain through `onProgress` (`event.error`), or that open form projects or
+lost artwork could not be read. It rejects when no chain could be read, so an
 outage is never mistaken for an empty wallet.
 
 ## Recovering tokens without their metadata
