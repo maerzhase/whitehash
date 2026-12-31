@@ -9,8 +9,9 @@
  */
 import { type Address, getAddress, type Hex, isHex } from "viem"
 import { genArtAbi } from "./abis.js"
-import { makeEvmPublicClient } from "./evm.js"
+import { fetchEvmMetadata, makeEvmPublicClient } from "./evm.js"
 import { EVM_NETWORKS } from "./networks.js"
+import { recoverOpenFormTokens } from "./open-form.js"
 import type { ChainId, ChainReaderConfig } from "./types.js"
 
 type EvmChain = Extract<ChainId, `eip155:${string}`>
@@ -74,6 +75,7 @@ export async function recoverEvmTokens(
     const batch = items.slice(offset, offset + TOKENS_PER_BATCH)
     const results = await client.multicall({
       allowFailure: true,
+      batchSize: 0,
       multicallAddress: EVM_NETWORKS[chain].multicall3,
       contracts: batch.flatMap(item => {
         const address = getAddress(item.contract)
@@ -126,6 +128,20 @@ export async function recoverEvmTokens(
           : null,
       })
     }
+  }
+
+  // Contracts from the open form factory answer different reads.
+  const rest = items.flatMap((_, index) => (output[index] ? [] : [index]))
+  if (rest.length > 0 && EVM_NETWORKS[chain].openFormFactory) {
+    const recovered = await recoverOpenFormTokens(
+      client,
+      chain,
+      rest.map(index => items[index]!),
+      uri => fetchEvmMetadata(uri, config),
+    )
+    rest.forEach((index, position) => {
+      output[index] = recovered[position] ?? null
+    })
   }
   return output
 }

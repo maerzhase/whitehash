@@ -2,11 +2,11 @@
  * Read fxhash gentk tokens owned by an EVM address (Ethereum, Base) directly
  * via JSON-RPC — no indexer.
  *
- * FxGenArt721 collections are deployed on the fly by FxIssuerFactory, so the
- * set of NFT contracts is discovered from `ProjectCreated` events (mirroring
- * fxhash's own indexer). FxGenArt721 does NOT implement ERC721Enumerable
- * (verified: supportsInterface(0x780e9d63) == false on the deployed Base impl),
- * so ownership is derived from `Transfer` logs and confirmed with `ownerOf`.
+ * Ownership normally comes from current contract state (see ownership.ts). For
+ * a read capped at a past block it is derived from logs instead: collections
+ * from the factory's `ProjectCreated` events, tokens from `Transfer` events
+ * confirmed with `ownerOf`. FxGenArt721 does NOT implement ERC721Enumerable
+ * (verified: supportsInterface(0x780e9d63) == false on the deployed Base impl).
  */
 import {
   type Address,
@@ -20,6 +20,12 @@ import {
 } from "viem"
 import { genArtAbi, issuerFactoryAbi } from "./abis.js"
 import { EVM_NETWORKS } from "./networks.js"
+import {
+  type OwnedToken,
+  readFxhashCollections,
+  readOwnedTokens,
+  withKnownCollections,
+} from "./ownership.js"
 import type {
   ChainId,
   ChainReaderConfig,
@@ -339,8 +345,8 @@ export async function getEvmProjectTokensViaRpc(
  * Enumerate owned tokens. Dispatches on `config.evm.ownershipSource`:
  * - "blockscout" (default): Blockscout indexer — fast, full history, falls
  *   back to the RPC scan if the instance is unreachable.
- * - "rpc": pure JSON-RPC Transfer-log scan — trustless but slow over keyless
- *   public RPCs (eth_getLogs is capped at ~10k blocks).
+ * - "rpc": contract state over plain JSON-RPC, which any keyless public RPC
+ *   serves. With `config.evm.maxBlock` set, a Transfer-log scan instead.
  */
 export async function getEvmWalletTokens(
   address: string,
@@ -358,7 +364,7 @@ export async function getEvmWalletTokens(
       onProgress?.({
         chain,
         phase: "discover",
-        message: `Blockscout unavailable (${err instanceof Error ? err.message : err}); falling back to RPC scan`,
+        message: `Blockscout unavailable (${err instanceof Error ? err.message : err}); reading contracts over RPC instead`,
       })
     }
   }
@@ -373,8 +379,58 @@ export async function getEvmWalletTokensViaRpc(
 ): Promise<WhitehashToken[]> {
   if (!isEvmAddress(address)) throw new Error(`Not an EVM address: ${address}`)
   const owner = getAddress(address)
-  const network = EVM_NETWORKS[chain]
   const client = makeClient(chain, config)
+  // Only logs can answer for a past block without an archive node.
+  const owned =
+    config.evm?.maxBlock === undefined
+      ? await findOwnedInState(owner, chain, config, client, onProgress)
+      : await findOwnedInLogs(owner, chain, config, client, onProgress)
+
+  onProgress?.({
+    chain,
+    phase: "metadata",
+    message: `Owns ${owned.length} token(s); fetching metadata`,
+    found: owned.length,
+  })
+
+  // Fetch metadata, falling back to contract state where it is unavailable.
+  const { buildEvmTokensRefreshingStale } = await import("./blockscout.js")
+  const tokens = await buildEvmTokensRefreshingStale(
+    chain,
+    config,
+    owned.map(token => ({ ...token, metadata: null })),
+    onProgress,
+  )
+
+  onProgress?.({ chain, phase: "done", message: "Done", found: tokens.length })
+  return tokens
+}
+
+async function findOwnedInState(
+  owner: Address,
+  chain: EvmChain,
+  config: ChainReaderConfig,
+  client: PublicClient,
+  onProgress?: ProgressCallback,
+): Promise<OwnedToken[]> {
+  onProgress?.({ chain, phase: "discover", message: "Reading collections from the factories" })
+  const collections = withKnownCollections(
+    await readFxhashCollections(client, chain),
+    config.evm?.snapshot?.collections ?? [],
+  )
+  const total = collections.editions.length + collections.openForm.length
+  onProgress?.({ chain, phase: "ownership", message: `Checking balances in ${total} collections` })
+  return readOwnedTokens(client, chain, owner, collections)
+}
+
+async function findOwnedInLogs(
+  owner: Address,
+  chain: EvmChain,
+  config: ChainReaderConfig,
+  client: PublicClient,
+  onProgress?: ProgressCallback,
+): Promise<OwnedToken[]> {
+  const network = EVM_NETWORKS[chain]
 
   // 1. Collection set: snapshot + incremental discovery for newer collections.
   onProgress?.({ chain, phase: "discover", message: "Loading collection set" })
@@ -389,10 +445,7 @@ export async function getEvmWalletTokensViaRpc(
     collections.set(getAddress(col.address), col)
   }
   const addresses = [...collections.keys()] as Address[]
-  if (addresses.length === 0) {
-    onProgress?.({ chain, phase: "done", message: "No collections", found: 0 })
-    return []
-  }
+  if (addresses.length === 0) return []
 
   // 2. Ownership: Transfer logs where this address is the recipient, across all
   //    collections at once, from each collection's creation block.
@@ -455,25 +508,7 @@ export async function getEvmWalletTokensViaRpc(
       }
     })
   }
-
-  onProgress?.({
-    chain,
-    phase: "metadata",
-    message: `Owns ${owned.length} token(s); fetching metadata`,
-    found: owned.length,
-  })
-
-  // 4. Fetch metadata, falling back to contract state where it is unavailable.
-  const { buildEvmTokensRefreshingStale } = await import("./blockscout.js")
-  const tokens = await buildEvmTokensRefreshingStale(
-    chain,
-    config,
-    owned.map(token => ({ ...token, metadata: null })),
-    onProgress,
-  )
-
-  onProgress?.({ chain, phase: "done", message: "Done", found: tokens.length })
-  return tokens
+  return owned
 }
 
 /** Read tokenURI for a batch of tokens via multicall. Order-preserving. */
@@ -489,6 +524,7 @@ export async function readTokenUris(
   for (const batch of chunked(items, MULTICALL_BATCH)) {
     const results = await client.multicall({
       allowFailure: true,
+      batchSize: 0,
       multicallAddress: network.multicall3,
       contracts: batch.map(c => ({
         address: getAddress(c.contract),

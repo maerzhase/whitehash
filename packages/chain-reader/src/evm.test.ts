@@ -71,8 +71,24 @@ describe("discoverEvmProjectTokenRefsViaRpc", () => {
 // WHITEHASH_LIVE_TEST=1.
 const live = process.env.WHITEHASH_LIVE_TEST === "1" ? describe : describe.skip
 live("getEvmWalletTokens (live Base)", () => {
+  it("lists open form tokens and recovers those without metadata", async () => {
+    const holder = "0x45011F333d79Fc1f3595d47917513b555f6586ef"
+    const tokens = await getEvmWalletTokens(holder, "eip155:8453", {
+      resolver: defaultResolverConfig(),
+    })
+    // Scatterborn, whose token metadata was only on fxhash's server.
+    const scatterborn = tokens.filter(
+      token => token.contract === "0xEb0719A00da919646341C17f704F89d570888b16",
+    )
+    expect(scatterborn.length).toBeGreaterThanOrEqual(1)
+    for (const token of scatterborn) {
+      expect(token.name).toBe(`Scatterborn #${token.tokenId}`)
+      expect(token.artifactUri).toContain(`fxhash=${token.iterationHash}`)
+    }
+  }, 60_000)
+
   // "In the Folds" — collection 0xfe38... on Base, holder owns iterations 1-3,
-  // alongside tokens from other collections discovered by Blockscout.
+  // alongside tokens from other collections.
   const COLLECTION = "0xfe38c07c5ef421b301ba07fc4c03041c848af09e"
   const HOLDER = "0x2ce8641036f22627402bd4b1b7d1ed8a8499b205"
 
@@ -90,5 +106,5 @@ live("getEvmWalletTokens (live Base)", () => {
       expect(t.iterationHash).toMatch(/^0x[0-9a-f]+$/i)
       expect(t.artifactUri).toMatch(/^(ipfs|onchfs):\/\//)
     }
-  }, 60_000)
+  }, 120_000)
 })

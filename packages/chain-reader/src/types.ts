@@ -35,26 +35,27 @@ export interface ChainReaderConfig {
     /**
      * How to enumerate EVM ownership. "blockscout" (default) uses the
      * open-source Blockscout indexer's public instances — fast, full history —
-     * and falls back to "rpc" if unreachable. "rpc" forces the trustless
-     * Transfer-log scan over JSON-RPC.
+     * and falls back to "rpc" if unreachable. "rpc" reads current contract
+     * state over JSON-RPC, without an indexer.
      */
     ownershipSource?: "blockscout" | "rpc"
     /** Override Blockscout instance base URLs per EVM network. */
     blockscout?: Partial<Record<ChainId, string>>
     /** Override RPC endpoints per EVM network. */
     rpcs?: Partial<Record<ChainId, string[]>>
-    /** Max block span per getLogs call before adaptive halving. */
+    /** Max block span per getLogs call before adaptive halving, for log scans. */
     logChunkSize?: number
     /**
-     * Committed collection snapshot to seed EVM discovery. Pass `null` to force
-     * a full trustless scan from the network's deploy block. When omitted, the
-     * bundled snapshot for the network is used.
+     * Collections to include in wallet reads besides those the factories list.
+     * With `maxBlock`, it seeds the log scan instead: `null` forces a full scan
+     * from the network's deploy block, and the bundled snapshot is the default.
      */
     snapshot?: EvmSnapshot | null
     /**
      * Cap the highest block scanned (discovery + ownership) instead of using
-     * the live chain head. Primarily for tests and bounded scans; tokens
-     * transferred after this block are not seen.
+     * the live chain head. Wallet reads then scan `Transfer` logs, which needs
+     * an RPC with historical `eth_getLogs`. Primarily for tests and bounded
+     * scans; tokens transferred after this block are not seen.
      */
     maxBlock?: number
   }

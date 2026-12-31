@@ -5,9 +5,9 @@ fxhash indexer, no fxhash-hosted service.
 
 - **Tezos** (mainnet + ghostnet): one TzKT `/tokens/balances` query per page; TzKT indexes
   TZIP-21 metadata inline, so holdings come back with metadata attached.
-- **Ethereum / Base** (+ testnets): FxGenArt721 collections are discovered from
-  `ProjectCreated` factory events; ownership is derived from `Transfer` logs and confirmed
-  with `ownerOf` (FxGenArt721 is not ERC721Enumerable — verified). Metadata via `tokenURI`.
+- **Ethereum / Base** (+ testnets): the fxhash factories list every collection, open form
+  projects on Base included. Holdings come from Blockscout, or from the token contracts
+  themselves when it does not answer. Metadata via `tokenURI`.
 
 ```ts
 import { createWhitehashClient, resolveInput } from "@whitehash/chain-reader"
@@ -52,17 +52,22 @@ Two interchangeable sources, selected via `evm.ownershipSource`:
 
 - **`"blockscout"` (default)** — the EVM analog of TzKT: [Blockscout](https://blockscout.com)
   is an open-source, self-hostable, public-good indexer with public instances for all four
-  supported networks. One paginated call lists an address's NFTs (with metadata); the
-  factory's full `ProjectCreated` history comes from its logs endpoint with no block-range
-  limits. Stale cached metadata (mint-time placeholders) is detected and re-read from
+  supported networks. One paginated call lists an address's NFTs (with metadata), which are
+  matched against the collections the fxhash factories list. Most public instances refuse
+  clients outside a browser, so reads from Node usually continue with `"rpc"`. Stale cached metadata (mint-time placeholders) is detected and re-read from
   chain via `tokenURI`. Instance URLs are overridable via `evm.blockscout` (point them at
   your own Blockscout if you self-host one).
-- **`"rpc"`** — fully trustless Transfer-log scan over plain JSON-RPC. Keyless public RPCs
-  cap `eth_getLogs` at ~10,000 blocks, so full-history scans are slow without an
-  archive-capable RPC (`evm.rpcs`). Used automatically as fallback when Blockscout is
-  unreachable. Committed snapshots (`snapshots/*.json`) and `evm.maxBlock` bound the work.
+- **`"rpc"`** — current contract state over plain JSON-RPC, with no indexer. It asks the
+  factories for every collection, each collection for the address's balance, and finds the
+  token IDs with batched `ownerOf` checks (FxGenArt721 is not ERC721Enumerable). It needs
+  only `eth_call`, so the keyless default RPCs are enough. Used automatically when
+  Blockscout is unreachable. It rejects if a balance cannot be matched to token IDs.
 
-The snapshots list every fxhash collection on each EVM network up to a scanned block. A
+Setting `evm.maxBlock` selects a Transfer-log scan up to that block instead. It starts from
+the committed snapshots (`snapshots/*.json`), covers fixed-edition collections only, and
+needs an RPC that serves historical `eth_getLogs` (`evm.rpcs`).
+
+The snapshots list every fixed-edition collection on each EVM network up to a scanned block. A
 weekly workflow extends them and proposes the result in a pull request. To do it by hand,
 run `pnpm build` and then `pnpm --filter @whitehash/chain-reader snapshot:update`. It uses
 its own list of RPCs, because most keyless defaults refuse historical `eth_getLogs`, and it
@@ -89,8 +94,12 @@ Recovered tokens have `recoveredFrom: "contract"`. Preview images, the descripti
 attributes existed only in the lost document, so they stay empty.
 
 Some collections never referenced their code on-chain. Their seed and name are recovered,
-but `artifactUri` stays `null` and `liveViewStatus()` reports `unavailable`. Versioned
-collections, which do not implement `genArtInfo`, are not recovered.
+but `artifactUri` stays `null` and `liveViewStatus()` reports `unavailable`.
+
+Open form tokens on Base are recovered too. Their contract holds the seed and the parents,
+and points at the project metadata on IPFS, which names the generator. The contract does not
+record the minter, so `fxminter` is the zero address: artwork that draws from the minter can
+differ from the original.
 
 ## Browsing projects (contract-first)
 

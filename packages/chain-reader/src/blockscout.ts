@@ -1,9 +1,9 @@
 /**
  * EVM reading via Blockscout — the EVM analog of TzKT: an open-source,
  * self-hostable, public-good indexer with public instances for every network
- * whitehash supports. Used as the default EVM ownership/discovery source
- * because keyless public RPCs cap eth_getLogs at ~10k blocks; the pure-RPC
- * scan in evm.ts remains available as the trustless fallback.
+ * whitehash supports. Used as the default EVM ownership source because one call
+ * returns holdings with their metadata. Most public instances refuse clients
+ * outside a browser; evm.ts then reads the contracts over plain RPC.
  *
  * Caveat handled here: Blockscout caches tokenURI metadata at first sight, so
  * a token minted as a "waiting to be signed" placeholder may still show stale
@@ -11,9 +11,10 @@
  * re-read tokenURI from chain and fetch the real JSON.
  */
 import { getAddress } from "viem"
-import { fetchEvmMetadata, readTokenUris } from "./evm.js"
+import { fetchEvmMetadata, makeEvmPublicClient, readTokenUris } from "./evm.js"
 import { normalizeMetadata } from "./metadata.js"
 import { EVM_NETWORKS } from "./networks.js"
+import { readFxhashCollections } from "./ownership.js"
 import { recoverEvmTokens } from "./recovery.js"
 import type {
   ChainId,
@@ -164,6 +165,30 @@ function looksStale(meta: Record<string, unknown> | null | undefined): boolean {
 }
 
 /**
+ * The factories list every collection, open form ones included. Their logs on
+ * Blockscout cover the original factory only, and serve when no RPC answers.
+ */
+async function fxhashCollectionSet(
+  chain: EvmChain,
+  config: ChainReaderConfig,
+  onProgress: ProgressCallback | undefined,
+  fetchImpl: typeof fetch,
+): Promise<Set<string>> {
+  try {
+    const collections = await readFxhashCollections(makeEvmPublicClient(chain, config), chain)
+    return new Set([...collections.editions, ...collections.openForm])
+  } catch (err) {
+    onProgress?.({
+      chain,
+      phase: "discover",
+      message: `RPC unavailable (${err instanceof Error ? err.message : err}); open form projects are left out`,
+    })
+    const snapshot = await discoverEvmCollectionsViaBlockscout(chain, config, fetchImpl)
+    return new Set(snapshot.collections.map(collection => collection.address))
+  }
+}
+
+/**
  * Enumerate the fxhash tokens owned by an address using Blockscout, refreshing
  * stale placeholder metadata from chain.
  */
@@ -176,9 +201,8 @@ export async function getEvmWalletTokensViaBlockscout(
 ): Promise<WhitehashToken[]> {
   const owner = getAddress(address)
 
-  onProgress?.({ chain, phase: "discover", message: "Discovering collections (Blockscout)" })
-  const snapshot = await discoverEvmCollectionsViaBlockscout(chain, config, fetchImpl)
-  const collectionSet = new Set(snapshot.collections.map(c => c.address))
+  onProgress?.({ chain, phase: "discover", message: "Discovering collections" })
+  const collectionSet = await fxhashCollectionSet(chain, config, onProgress, fetchImpl)
 
   onProgress?.({ chain, phase: "ownership", message: "Listing owned NFTs (Blockscout)" })
   const url = `${blockscoutBaseUrl(chain, config)}/api/v2/addresses/${owner}/nft?type=ERC-721`
