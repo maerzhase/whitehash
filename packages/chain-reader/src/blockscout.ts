@@ -1,9 +1,9 @@
 /**
  * EVM reading via Blockscout — the EVM analog of TzKT: an open-source,
  * self-hostable, public-good indexer with public instances for every network
- * whitehash supports. Used as the default EVM ownership/discovery source
- * because keyless public RPCs cap eth_getLogs at ~10k blocks; the pure-RPC
- * scan in evm.ts remains available as the trustless fallback.
+ * whitehash supports. Used as the default EVM ownership source because one call
+ * returns holdings with their metadata. Most public instances refuse clients
+ * outside a browser; evm.ts then reads the contracts over plain RPC.
  *
  * Caveat handled here: Blockscout caches tokenURI metadata at first sight, so
  * a token minted as a "waiting to be signed" placeholder may still show stale
@@ -11,9 +11,10 @@
  * re-read tokenURI from chain and fetch the real JSON.
  */
 import { getAddress } from "viem"
-import { fetchEvmMetadata, readTokenUris } from "./evm.js"
+import { fetchEvmMetadata, type FolderHistory, makeEvmPublicClient, readTokenUris } from "./evm.js"
 import { normalizeMetadata } from "./metadata.js"
 import { EVM_NETWORKS } from "./networks.js"
+import { readFxhashCollections } from "./ownership.js"
 import { recoverEvmTokens } from "./recovery.js"
 import type {
   ChainId,
@@ -164,6 +165,31 @@ function looksStale(meta: Record<string, unknown> | null | undefined): boolean {
 }
 
 /**
+ * The factories list every collection, open form ones included. Their logs on
+ * Blockscout cover the original factory only, and serve when no RPC answers.
+ */
+async function fxhashCollectionSet(
+  chain: EvmChain,
+  config: ChainReaderConfig,
+  onProgress: ProgressCallback | undefined,
+  fetchImpl: typeof fetch,
+): Promise<Set<string>> {
+  const known = (config.evm?.snapshot?.collections ?? []).map(item => getAddress(item.address))
+  try {
+    const collections = await readFxhashCollections(makeEvmPublicClient(chain, config), chain)
+    return new Set([...collections.editions, ...collections.openForm, ...known])
+  } catch (err) {
+    const snapshot = await discoverEvmCollectionsViaBlockscout(chain, config, fetchImpl)
+    if (EVM_NETWORKS[chain].openFormFactory) {
+      const reason = err instanceof Error ? err.message : err
+      const message = `Open form projects could not be listed, because no RPC answered: ${reason}`
+      onProgress?.({ chain, phase: "discover", message, error: message })
+    }
+    return new Set([...snapshot.collections.map(collection => collection.address), ...known])
+  }
+}
+
+/**
  * Enumerate the fxhash tokens owned by an address using Blockscout, refreshing
  * stale placeholder metadata from chain.
  */
@@ -176,9 +202,8 @@ export async function getEvmWalletTokensViaBlockscout(
 ): Promise<WhitehashToken[]> {
   const owner = getAddress(address)
 
-  onProgress?.({ chain, phase: "discover", message: "Discovering collections (Blockscout)" })
-  const snapshot = await discoverEvmCollectionsViaBlockscout(chain, config, fetchImpl)
-  const collectionSet = new Set(snapshot.collections.map(c => c.address))
+  onProgress?.({ chain, phase: "discover", message: "Discovering collections" })
+  const collectionSet = await fxhashCollectionSet(chain, config, onProgress, fetchImpl)
 
   onProgress?.({ chain, phase: "ownership", message: "Listing owned NFTs (Blockscout)" })
   const url = `${blockscoutBaseUrl(chain, config)}/api/v2/addresses/${owner}/nft?type=ERC-721`
@@ -237,6 +262,7 @@ export async function buildEvmTokensRefreshingStale(
 
   // Fetch refreshed metadata concurrently (one fetch per stale token).
   const freshMeta = new Map<number, Record<string, unknown> | null>()
+  const folders: FolderHistory = new Map()
   {
     const indices = [...refreshedUris.keys()]
     let next = 0
@@ -245,7 +271,7 @@ export async function buildEvmTokensRefreshingStale(
       Array.from({ length: Math.min(concurrency, indices.length) }, async () => {
         while (next < indices.length) {
           const i = indices[next++]!
-          freshMeta.set(i, await fetchEvmMetadata(refreshedUris.get(i) ?? null, config))
+          freshMeta.set(i, await fetchEvmMetadata(refreshedUris.get(i) ?? null, config, folders))
         }
       }),
     )
@@ -278,7 +304,7 @@ export async function buildEvmTokensRefreshingStale(
     }
   })
 
-  await recoverUnavailableTokens(chain, config, tokens, onProgress)
+  await recoverUnavailableTokens(chain, config, tokens, folders, onProgress)
   return tokens
 }
 
@@ -287,6 +313,7 @@ async function recoverUnavailableTokens(
   chain: EvmChain,
   config: ChainReaderConfig,
   tokens: WhitehashToken[],
+  folders: FolderHistory,
   onProgress?: ProgressCallback,
 ): Promise<void> {
   const missing = tokens.filter(token => !token.assigned || !token.artifactUri)
@@ -296,16 +323,16 @@ async function recoverUnavailableTokens(
     phase: "metadata",
     message: `Recovering ${missing.length} token(s) from contract state`,
   })
+  // The metadata result is still valid on its own; recovery only adds to it.
+  const reportUnavailable = (err: unknown): void => {
+    const message = `Contract recovery unavailable: ${err instanceof Error ? err.message : err}`
+    onProgress?.({ chain, phase: "metadata", message, error: message })
+  }
   let recovered: Awaited<ReturnType<typeof recoverEvmTokens>>
   try {
-    recovered = await recoverEvmTokens(chain, config, missing)
+    recovered = await recoverEvmTokens(chain, config, missing, folders, reportUnavailable)
   } catch (err) {
-    // The metadata result is still valid on its own; recovery only adds to it.
-    onProgress?.({
-      chain,
-      phase: "metadata",
-      message: `Contract recovery unavailable: ${err instanceof Error ? err.message : err}`,
-    })
+    reportUnavailable(err)
     return
   }
   missing.forEach((token, i) => {

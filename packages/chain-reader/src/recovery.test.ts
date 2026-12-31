@@ -98,6 +98,34 @@ describe("recoverEvmTokens", () => {
   })
 })
 
+describe("open form failures", () => {
+  const openForm = "0xF5D8c439B6b305952F1C3125965BC339959226d1"
+  const items = [
+    { contract, tokenId },
+    { contract: openForm, tokenId: "104" },
+  ]
+  const reverted = failed("The contract function reverted.")
+
+  beforeEach(() => {
+    client.multicall
+      .mockResolvedValueOnce([...contractState(), reverted, reverted, ok("WANDERER")])
+      .mockResolvedValueOnce([failed("HTTP 503"), failed("HTTP 503")])
+  })
+
+  it("keeps fixed-edition tokens and reports the problem", async () => {
+    const onError = vi.fn()
+    const tokens = await recoverEvmTokens("eip155:8453", config, items, undefined, onError)
+    expect(tokens.map(token => token?.name ?? null)).toEqual(["Genomes #2953", null])
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: "HTTP 503" }),
+    )
+  })
+
+  it("rejects when the caller does not handle the problem", async () => {
+    await expect(recoverEvmTokens("eip155:8453", config, items)).rejects.toThrow("HTTP 503")
+  })
+})
+
 describe("recovery helpers", () => {
   it("carries fx(params) bytes in the fragment", () => {
     expect(
@@ -189,7 +217,7 @@ describe("token building with unavailable metadata", () => {
     )
     expect(token).toMatchObject({ assigned: false, artifactUri: null })
     expect(progress).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Contract recovery unavailable: RPC down" }),
+      expect.objectContaining({ error: "Contract recovery unavailable: RPC down" }),
     )
   })
 })

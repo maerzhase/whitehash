@@ -308,8 +308,8 @@ function Sources() {
               [
                 <>Ownership (Ethereum / Base)</>,
                 <>
-                  Blockscout holdings matched against the fxhash collections Whitehash knows about
-                  (with a direct blockchain fallback)
+                  Blockscout holdings matched against the collections the fxhash factories list, or
+                  the token contracts themselves when Blockscout does not answer
                 </>,
               ],
               [

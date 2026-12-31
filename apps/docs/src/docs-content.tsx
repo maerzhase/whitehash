@@ -1479,7 +1479,7 @@ function FirstArtwork() {
               [
                 <code>evm.ownershipSource</code>,
                 <code>"blockscout"</code>,
-                <>Public Blockscout first, then JSON-RPC fallback</>,
+                <>Public Blockscout first, then the token contracts over JSON-RPC</>,
               ],
               [
                 <code>evm.rpcs</code>,

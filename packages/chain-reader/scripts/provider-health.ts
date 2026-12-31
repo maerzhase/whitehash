@@ -5,12 +5,14 @@
  */
 import { CHAIN_DEFINITIONS, isEvmChain } from "@whitehash/core"
 import { DEFAULT_IPFS_GATEWAYS, resolveUri } from "@whitehash/resolve"
-import { createPublicClient, http } from "viem"
+import { createPublicClient, getAddress, http } from "viem"
 import { blockscoutBaseUrl } from "../src/blockscout.js"
 import { createWhitehashClient } from "../src/client.js"
 import { defaultChainReaderConfig } from "../src/config.js"
 import { EVM_NETWORKS, TEZOS_NETWORKS } from "../src/networks.js"
+import { makeEvmPublicClient } from "../src/evm.js"
 import { listEvmOnchfsFiles } from "../src/onchfs.js"
+import { readFxhashCollections, readOwnedTokens } from "../src/ownership.js"
 import type { ChainId, ChainReaderConfig, EvmSnapshot } from "../src/types.js"
 import {
   assertServesHistory,
@@ -90,6 +92,12 @@ const KNOWN_TOKENS: readonly KnownToken[] = [
     tokenId: "1",
   },
 ]
+
+/** Base addresses that hold a fixed-edition and an open form token. */
+const KNOWN_BASE_HOLDERS = {
+  editions: "0x2cE8641036F22627402bD4B1B7D1Ed8A8499B205",
+  openForm: "0x45011F333d79Fc1f3595d47917513b555f6586ef",
+} as const
 
 export async function request(url: string): Promise<Response> {
   const response = await fetch(url, {
@@ -209,6 +217,19 @@ async function probeToken(token: KnownToken): Promise<void> {
   if (!/<script/i.test(await artwork.text())) throw new Error("artwork HTML is missing")
 }
 
+/** List holdings the way Node clients do, where Blockscout refuses to answer. */
+async function probeBaseWallets(): Promise<void> {
+  const chain = "eip155:8453"
+  const client = makeEvmPublicClient(chain, defaultChainReaderConfig())
+  const collections = await readFxhashCollections(client, chain)
+  for (const kind of ["editions", "openForm"] as const) {
+    const only = { editions: [], openForm: [], [kind]: collections[kind] }
+    const owned = await readOwnedTokens(client, chain, getAddress(KNOWN_BASE_HOLDERS[kind]), only)
+    if (owned.length === 0)
+      throw new Error(`found no ${kind} tokens in ${KNOWN_BASE_HOLDERS[kind]}`)
+  }
+}
+
 export function createProbes(snapshots: Record<EvmChain, EvmSnapshot>): Probe[] {
   const probes: Probe[] = []
   const add = (kind: string, url: string, role: string, run: Probe["run"]) => {
@@ -254,6 +275,12 @@ export function createProbes(snapshots: Record<EvmChain, EvmSnapshot>): Probe[] 
       run: () => probeToken(token),
     })
   }
+  probes.push({
+    id: "wallet:base",
+    subject: "Base wallets",
+    role: "Real holdings, listed with the default RPCs",
+    run: probeBaseWallets,
+  })
   return probes
 }
 
