@@ -1,5 +1,12 @@
 # @whitehash/resolve
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies [a404cd3]
+  - @whitehash/core@0.0.4
+
 ## 0.0.4
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @whitehash/docs
 
+## 0.0.9
+
+### Patch Changes
+
+- Updated dependencies [a404cd3]
+  - @whitehash/chain-reader@0.0.7
+  - @whitehash/onchfs-sw@0.0.4
+  - @whitehash/market@0.0.4
+  - @whitehash/react@0.0.8
+  - @whitehash/resolve@0.0.5
+  - @whitehash/runtime@0.0.4
+  - @whitehash/ui@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes
