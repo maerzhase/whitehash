@@ -320,6 +320,13 @@ function Sources() {
                 </>,
               ],
               [
+                <>Lost metadata (Ethereum / Base)</>,
+                <>
+                  The seed, parameters, and on-chain generator from the token contract, when the
+                  JSON file is offline
+                </>,
+              ],
+              [
                 <>Projects</>,
                 <>
                   Tezos issuer ledger big maps / EVM <code>ProjectCreated</code> factory events

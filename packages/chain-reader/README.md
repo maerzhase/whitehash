@@ -39,6 +39,7 @@ that is `false` for unrevealed "waiting to be signed" placeholders.
 | `renderArtifactUri()`, `artworkUrl()` | Correct live URL, including gentk-v1 separate seeds |
 | `imageSourceUri()`, `imageUrl()` | Select/resolve display or thumbnail media |
 | `liveViewStatus()` | Distinguish runnable, unrevealed, onchfs-proxy, and unavailable states |
+| `listEvmOnchfsFiles(chain, root, config)` | Exact file listing of an onchfs artwork from its on-chain directory (Ethereum, Base) |
 | `detectAddressChains()` | Select the mainnet/testnet chain set for an address |
 | `tzktFetch()`, `tzktBaseUrl()`, `bsFetch()`, `blockscoutBaseUrl()` | Retrying TzKT/Blockscout request primitives with the configured base URLs |
 | `getLogsAdaptive()`, `makeEvmPublicClient()` | Adaptive `eth_getLogs` chunking over a config-bound viem client |
@@ -61,6 +62,30 @@ Two interchangeable sources, selected via `evm.ownershipSource`:
   archive-capable RPC (`evm.rpcs`). Used automatically as fallback when Blockscout is
   unreachable. Committed snapshots (`snapshots/*.json`, regenerate via `snapshot:update`)
   and `evm.maxBlock` bound the work.
+
+`getWalletTokens()` keeps the results of every chain it could read and reports a failed
+chain through `onProgress` (`event.error`). It rejects when no chain could be read, so an
+outage is never mistaken for an empty wallet.
+
+## Recovering tokens without their metadata
+
+Many Ethereum and Base collections point `tokenURI` at fxhash's metadata server, which is
+offline. When a token's metadata cannot be fetched, or is still the mint-time placeholder,
+every EVM read falls back to contract state:
+
+| Recovered | Read from |
+| --- | --- |
+| `iterationHash`, minter, fx(params) | `genArtInfo(tokenId)` |
+| `generatorUri` | the onchfs root behind `metadataInfo().onchainPointer` |
+| `artifactUri` | rebuilt from the above in fxhash's published URI form |
+| `name` | the collection name and token ID |
+
+Recovered tokens have `recoveredFrom: "contract"`. Preview images, the description, and
+attributes existed only in the lost document, so they stay empty.
+
+Some collections never referenced their code on-chain. Their seed and name are recovered,
+but `artifactUri` stays `null` and `liveViewStatus()` reports `unavailable`. Versioned
+collections, which do not implement `genArtInfo`, are not recovered.
 
 ## Browsing projects (contract-first)
 

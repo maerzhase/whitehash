@@ -54,7 +54,16 @@ describe("wallet enumeration", () => {
       chain: "eip155:1",
       phase: "done",
       message: "Failed: RPC unavailable",
+      error: "RPC unavailable",
     })
+  })
+
+  it("rejects when every chain fails instead of reporting an empty wallet", async () => {
+    mocks.evm.mockRejectedValue(new Error("RPC unavailable"))
+
+    await expect(getWalletTokens("0x-owner", ["eip155:1", "eip155:8453"], config)).rejects.toThrow(
+      "Could not read wallet tokens: eip155:1: RPC unavailable; eip155:8453: RPC unavailable",
+    )
   })
 
   it("returns no tokens for an unknown chain without invoking a reader", async () => {

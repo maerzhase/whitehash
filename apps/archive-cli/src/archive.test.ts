@@ -8,10 +8,17 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 const clientMocks = vi.hoisted(() => ({
   getToken: vi.fn(),
   fetchUri: vi.fn(),
+  listFiles: vi.fn(),
+  readOnchfs: vi.fn(),
 }))
 
 vi.mock("@whitehash/chain-reader", () => ({
   createWhitehashClient: () => clientMocks,
+  listEvmOnchfsFiles: clientMocks.listFiles,
+}))
+
+vi.mock("onchfs", () => ({
+  default: { resolver: { create: () => clientMocks.readOnchfs } },
 }))
 
 import {
@@ -99,6 +106,80 @@ async function createArchive() {
   })
   return { manifest, outDir, token }
 }
+
+describe("onchfs archives on Ethereum and Base", () => {
+  const root = "ab".repeat(32)
+
+  async function archiveOnchfsToken(token: Partial<WhitehashToken>, messages: string[] = []) {
+    const temporaryRoot = await mkdtemp(join(tmpdir(), "whitehash-onchfs-test-"))
+    temporaryDirectories.push(temporaryRoot)
+    const outDir = join(temporaryRoot, "archive")
+    clientMocks.getToken.mockResolvedValue({
+      chain: "eip155:8453",
+      contract: "0x50c04A6B066d659Fe2F66F6388Cf8dD394036632",
+      tokenId: "1",
+      name: "Recovered #1",
+      artifactUri: `onchfs://${root}/?fxhash=0x01`,
+      generatorUri: `onchfs://${root}`,
+      displayUri: null,
+      thumbnailUri: null,
+      attributes: [],
+      assigned: true,
+      metadataUri: "https://offline.example/1.json",
+      raw: null,
+      recoveredFrom: "contract",
+      ...token,
+    })
+    await archiveToken({
+      chain: "eip155:8453",
+      contract: "0x50c04A6B066d659Fe2F66F6388Cf8dD394036632",
+      tokenId: "1",
+      outDir,
+      onProgress: message => messages.push(message),
+    })
+    return join(outDir, "eip155:8453/0x50c04A6B066d659Fe2F66F6388Cf8dD394036632/1/artifact")
+  }
+
+  it("copies exactly the files in the on-chain directory", async () => {
+    // The image path is assigned at runtime, so scanning the code cannot find
+    // it, and "location" only looks like a referenced file.
+    const files: Record<string, string> = {
+      "index.html": `<script src="index.js"></script><a href="location">x</a>`,
+      "index.js": `const image = new Image(); image["s" + "rc"] = "assets/" + "nca.png"`,
+      "assets/nca.png": "png",
+    }
+    clientMocks.listFiles.mockResolvedValue(Object.keys(files))
+    clientMocks.readOnchfs.mockImplementation(async (uri: string) => {
+      const content = files[uri.replace(`/${root}/`, "")]
+      return content === undefined
+        ? { status: 500, content: new Uint8Array(), headers: {} }
+        : { status: 200, content: new TextEncoder().encode(content), headers: {} }
+    })
+
+    const artifact = await archiveOnchfsToken({})
+    for (const [path, content] of Object.entries(files)) {
+      await expect(readFile(join(artifact, path), "utf8")).resolves.toBe(content)
+    }
+
+    const archiveRoot = join(artifact, "../../../..")
+    await expect(verifyArchive(archiveRoot)).resolves.toMatchObject({ tokens: 1 })
+    await rm(join(artifact, "assets/nca.png"))
+    await expect(verifyArchive(archiveRoot)).rejects.toThrow("assets/nca.png")
+  })
+
+  it("refuses directory entries that would escape the archive", async () => {
+    clientMocks.listFiles.mockResolvedValue(["../outside.js"])
+    await expect(archiveOnchfsToken({})).rejects.toThrow("Unsafe archive path")
+  })
+
+  it("explains why a token without on-chain code cannot be archived", async () => {
+    const messages: string[] = []
+    await expect(
+      archiveOnchfsToken({ artifactUri: null, generatorUri: null }, messages),
+    ).rejects.toThrow("none had an archiveable generator")
+    expect(messages.join("\n")).toContain("does not reference the generator code")
+  })
+})
 
 describe("single-token archives", () => {
   it("writes and verifies the complete shared archive layout", async () => {
@@ -198,6 +279,32 @@ describe("single-token archives", () => {
     await expect(verifyArchiveOnchain(unavailable.outDir)).resolves.toMatchObject({
       status: "unavailable",
       tokens: [{ status: "unavailable", message: "Provider read unavailable: RPC timeout" }],
+    })
+
+    // Contract recovery reads the full render state, so it can confirm an
+    // archive even though the metadata document itself is gone.
+    const recovered = await createArchive()
+    const recoveredManifestPath = join(recovered.outDir, "manifest.json")
+    const recoveredManifest = JSON.parse(
+      await readFile(recoveredManifestPath, "utf8"),
+    ) as ArchiveManifest
+    recoveredManifest.tokens[0]!.chain = "eip155:8453"
+    recoveredManifest.tokens[0]!.contract = "0x50c04A6B066d659Fe2F66F6388Cf8dD394036632"
+    await writeFile(recoveredManifestPath, `${JSON.stringify(recoveredManifest, null, 2)}\n`)
+    const recoveredToken = {
+      ...recovered.token,
+      chain: "eip155:8453",
+      contract: recoveredManifest.tokens[0]!.contract,
+      raw: null,
+      recoveredFrom: "contract",
+    }
+    clientMocks.getToken.mockResolvedValue(recoveredToken)
+    await expect(verifyArchiveOnchain(recovered.outDir)).resolves.toMatchObject({
+      status: "match",
+    })
+    clientMocks.getToken.mockResolvedValue({ ...recoveredToken, artifactUri: null })
+    await expect(verifyArchiveOnchain(recovered.outDir)).resolves.toMatchObject({
+      status: "unavailable",
     })
 
     const unavailableMetadata = await createArchive()
