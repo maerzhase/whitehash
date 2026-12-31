@@ -127,6 +127,28 @@ pnpm fix
 
 Use `pnpm format:fix` when only formatting should change.
 
+## Live Provider Checks
+
+The default tests never touch the network, so they stay green when a public
+provider shuts down. The `Provider health` workflow covers that: once a day it
+probes every default gateway, indexer, and RPC, and reads a few real tokens end
+to end. If something fails twice, five minutes apart, it opens an issue that
+names the provider, and it closes the issue once everything passes.
+
+Run the same check locally after changing a default provider:
+
+```bash
+pnpm build
+pnpm --filter @whitehash/chain-reader providers:check
+```
+
+Public Blockscout instances answer automated clients with a browser challenge,
+so the check reports them as not checkable instead of failing. Tezos Ghostnet is
+skipped because its public endpoints no longer exist.
+
+GitHub pauses scheduled workflows after 60 days without repository activity.
+Re-enable them in the Actions tab.
+
 ## Changesets and Releases
 
 Whitehash uses [Changesets](https://github.com/changesets/changesets) to version

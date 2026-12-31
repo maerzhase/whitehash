@@ -60,7 +60,7 @@ export const CHAIN_DEFINITIONS = [
     mode: "mainnet",
     aliases: ["ethereum", "eth"],
     onchfsNetwork: "eip155:1",
-    defaultRpcs: ["https://eth.llamarpc.com", "https://ethereum-rpc.publicnode.com"],
+    defaultRpcs: ["https://ethereum-rpc.publicnode.com", "https://mainnet.gateway.tenderly.co"],
   },
   {
     id: "eip155:11155111",
@@ -70,7 +70,10 @@ export const CHAIN_DEFINITIONS = [
     mode: "testnet",
     aliases: ["sepolia"],
     onchfsNetwork: "eip155:11155111",
-    defaultRpcs: ["https://ethereum-sepolia-rpc.publicnode.com", "https://rpc.sepolia.org"],
+    defaultRpcs: [
+      "https://ethereum-sepolia-rpc.publicnode.com",
+      "https://sepolia.gateway.tenderly.co",
+    ],
   },
   {
     id: "eip155:8453",

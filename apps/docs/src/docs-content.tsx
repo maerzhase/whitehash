@@ -1473,7 +1473,7 @@ function FirstArtwork() {
               ],
               [
                 <code>tzkt</code>,
-                <>Public TzKT mainnet/Ghostnet endpoints</>,
+                <>Public TzKT mainnet endpoint; the Ghostnet one is offline</>,
                 <>Tezos ownership and project reads</>,
               ],
               [

@@ -32,7 +32,8 @@
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "dev": "tsdown src/index.ts --format esm --dts --watch",
-    "snapshot:update": "tsx scripts/update-snapshot.ts"
+    "snapshot:update": "tsx scripts/update-snapshot.ts",
+    "providers:check": "tsx scripts/check-providers.ts"
   },
   "dependencies": {
     "@whitehash/core": "workspace:*",
