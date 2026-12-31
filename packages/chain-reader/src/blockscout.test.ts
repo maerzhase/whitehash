@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { defaultResolverConfig } from "@whitehash/resolve"
+
+const factories = vi.hoisted(() => ({ readFxhashCollections: vi.fn() }))
+
+vi.mock("./ownership.js", () => factories)
+
 import {
   bsFetch,
   discoverEvmCollectionsViaBlockscout,
@@ -11,6 +16,7 @@ const config: ChainReaderConfig = { resolver: defaultResolverConfig() }
 
 const PC = "0x546bc3cd5ff4b322df8339c6833b99285a6333e5e5f90a88ced57d9de7c345fc"
 const COLLECTION = "0xfe38c07c5EF421B301Ba07Fc4C03041c848aF09e"
+const OPEN_FORM = "0xF5D8c439B6b305952F1C3125965BC339959226d1"
 const OTHER_NFT = "0x1111111111111111111111111111111111111111"
 
 function factoryLogsResponse() {
@@ -41,8 +47,14 @@ describe("discoverEvmCollectionsViaBlockscout", () => {
 })
 
 describe("getEvmWalletTokensViaBlockscout", () => {
-  it("filters to fxhash collections and keeps fresh metadata as-is", async () => {
-    const fetchImpl = vi.fn(async (url: string | URL) => {
+  beforeEach(() => {
+    factories.readFxhashCollections
+      .mockReset()
+      .mockResolvedValue({ editions: [COLLECTION], openForm: [OPEN_FORM] })
+  })
+
+  const holdings = () =>
+    vi.fn(async (url: string | URL) => {
       const u = String(url)
       if (u.includes("/logs")) return new Response(JSON.stringify(factoryLogsResponse()))
       if (u.includes("/nft"))
@@ -59,6 +71,15 @@ describe("getEvmWalletTokensViaBlockscout", () => {
                   displayUri: "ipfs://QmD",
                 },
               },
+              {
+                id: "47",
+                token: { address_hash: OPEN_FORM },
+                metadata: {
+                  name: "SPACE WANDERER #47",
+                  iterationHash: "0xdef",
+                  artifactUri: "ipfs://QmArt/?fxhash=0xdef",
+                },
+              },
               // an NFT from a non-fxhash contract → filtered out
               { id: "9", token: { address_hash: OTHER_NFT }, metadata: { name: "bored thing" } },
             ],
@@ -68,6 +89,8 @@ describe("getEvmWalletTokensViaBlockscout", () => {
       throw new Error(`unexpected fetch ${u}`)
     }) as unknown as typeof fetch
 
+  it("filters to fxhash collections and keeps fresh metadata as-is", async () => {
+    const fetchImpl = holdings()
     const tokens = await getEvmWalletTokensViaBlockscout(
       "0x2ce8641036f22627402bd4b1b7d1ed8a8499b205",
       "eip155:8453",
@@ -75,14 +98,46 @@ describe("getEvmWalletTokensViaBlockscout", () => {
       undefined,
       fetchImpl,
     )
-    expect(tokens).toHaveLength(1)
-    expect(tokens[0]!.name).toBe("In the Folds #1")
+    expect(tokens.map(token => token.name)).toEqual(["In the Folds #1", "SPACE WANDERER #47"])
     expect(tokens[0]!.assigned).toBe(true)
     // no stale metadata → no chain reads: only blockscout URLs fetched
     const urls = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.map(c =>
       String(c[0]),
     )
     expect(urls.every(u => u.includes("blockscout"))).toBe(true)
+  })
+
+  it("includes the collections of a custom snapshot", async () => {
+    factories.readFxhashCollections.mockResolvedValue({ editions: [], openForm: [] })
+    const snapshot = {
+      chainId: "eip155:8453" as const,
+      lastScannedBlock: 0,
+      collections: [{ address: COLLECTION.toLowerCase(), projectId: "1", createdAtBlock: 0 }],
+    }
+    const tokens = await getEvmWalletTokensViaBlockscout(
+      "0x2ce8641036f22627402bd4b1b7d1ed8a8499b205",
+      "eip155:8453",
+      { ...config, evm: { snapshot } },
+      undefined,
+      holdings(),
+    )
+    expect(tokens.map(token => token.name)).toEqual(["In the Folds #1"])
+  })
+
+  it("falls back to the factory logs and says what is missing when no RPC answers", async () => {
+    factories.readFxhashCollections.mockRejectedValue(new Error("RPC down"))
+    const progress = vi.fn()
+    const tokens = await getEvmWalletTokensViaBlockscout(
+      "0x2ce8641036f22627402bd4b1b7d1ed8a8499b205",
+      "eip155:8453",
+      config,
+      progress,
+      holdings(),
+    )
+    expect(tokens.map(token => token.name)).toEqual(["In the Folds #1"])
+    expect(progress).toHaveBeenCalledWith(
+      expect.objectContaining({ error: expect.stringContaining("Open form projects") }),
+    )
   })
 })
 

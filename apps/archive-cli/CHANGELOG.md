@@ -1,5 +1,16 @@
 # @whitehash/archive
 
+## 0.0.8
+
+### Patch Changes
+
+- Updated dependencies [a404cd3]
+  - @whitehash/core@0.0.4
+  - @whitehash/chain-reader@0.0.7
+  - @whitehash/onchfs-sw@0.0.4
+  - @whitehash/market@0.0.4
+  - @whitehash/resolve@0.0.5
+
 ## 0.0.7
 
 ### Patch Changes

@@ -29,6 +29,8 @@ export interface EvmNetworkConfig {
   defaultRpcs: string[]
   /** FxIssuerFactory — emits ProjectCreated(uint96,address,address). */
   issuerFactory: `0x${string}`
+  /** Factory behind open form projects, on the networks that have one. */
+  openFormFactory?: `0x${string}`
   multicall3: `0x${string}`
   /** Block the factory was deployed at (discovery start). */
   deployBlock: number
@@ -96,6 +98,7 @@ export const EVM_NETWORKS: Record<Extract<ChainId, `eip155:${string}`>, EvmNetwo
     onchfsNetwork: chainDefinition("eip155:8453").onchfsNetwork,
     defaultRpcs: [...chainDefinition("eip155:8453").defaultRpcs],
     issuerFactory: "0xf05636d65c7a10dF989eC2411D4F3230d3A02f3D",
+    openFormFactory: "0x0612ec1A199617A5b3DF627755A34F69469AEA25",
     multicall3: MULTICALL3,
     deployBlock: 10786140,
   },

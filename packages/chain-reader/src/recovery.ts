@@ -9,8 +9,10 @@
  */
 import { type Address, getAddress, type Hex, isHex } from "viem"
 import { genArtAbi } from "./abis.js"
-import { makeEvmPublicClient } from "./evm.js"
+import { fetchEvmMetadata, type FolderHistory, makeEvmPublicClient } from "./evm.js"
 import { EVM_NETWORKS } from "./networks.js"
+import { throwIfNotAnswered } from "./multicall.js"
+import { recoverOpenFormTokens } from "./open-form.js"
 import type { ChainId, ChainReaderConfig } from "./types.js"
 
 type EvmChain = Extract<ChainId, `eip155:${string}`>
@@ -50,12 +52,16 @@ export function buildEvmArtifactUri(input: {
 /**
  * Recover tokens from contract state. Order-preserving; an entry is null when
  * the token has no seed yet or its contract does not expose these reads.
- * Rejects only when the RPC itself fails.
+ * Rejects only when the RPC itself fails. `folders` is as in
+ * `fetchEvmMetadata`. With `onOpenFormError`, a failure that affects only open
+ * form tokens is passed to it, and the other tokens are still returned.
  */
 export async function recoverEvmTokens(
   chain: EvmChain,
   config: ChainReaderConfig,
   items: { contract: string; tokenId: string }[],
+  folders?: FolderHistory,
+  onOpenFormError?: (error: unknown) => void,
 ): Promise<(RecoveredEvmToken | null)[]> {
   if (items.length === 0) return []
   const client = makeEvmPublicClient(chain, config)
@@ -74,6 +80,7 @@ export async function recoverEvmTokens(
     const batch = items.slice(offset, offset + TOKENS_PER_BATCH)
     const results = await client.multicall({
       allowFailure: true,
+      batchSize: 0,
       multicallAddress: EVM_NETWORKS[chain].multicall3,
       contracts: batch.flatMap(item => {
         const address = getAddress(item.contract)
@@ -89,12 +96,7 @@ export async function recoverEvmTokens(
         ]
       }),
     })
-    // viem reports a failed aggregate request as a failure of every call in it.
-    // Unlike a contract revert, that says nothing about the tokens.
-    if (results.length > 0 && results.every(result => result.status === "failure")) {
-      const error = results[0]!.error
-      if (error && !/revert|returned no data/i.test(error.message)) throw error
-    }
+    throwIfNotAnswered(results)
 
     for (const [index, item] of batch.entries()) {
       const [info, metadata, name] = results.slice(
@@ -125,6 +127,25 @@ export async function recoverEvmTokens(
           ? buildEvmArtifactUri({ generatorUri, seed, tokenId: item.tokenId, minter, fxParams })
           : null,
       })
+    }
+  }
+
+  // Contracts from the open form factory answer different reads.
+  const rest = items.flatMap((_, index) => (output[index] ? [] : [index]))
+  if (rest.length > 0 && EVM_NETWORKS[chain].openFormFactory) {
+    try {
+      const recovered = await recoverOpenFormTokens(
+        client,
+        chain,
+        rest.map(index => items[index]!),
+        uri => fetchEvmMetadata(uri, config, folders),
+      )
+      rest.forEach((index, position) => {
+        output[index] = recovered[position] ?? null
+      })
+    } catch (error) {
+      if (!onOpenFormError) throw error
+      onOpenFormError(error)
     }
   }
   return output

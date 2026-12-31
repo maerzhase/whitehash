@@ -1,5 +1,14 @@
 # @whitehash/react
 
+## 0.0.8
+
+### Patch Changes
+
+- Updated dependencies [a404cd3]
+  - @whitehash/core@0.0.4
+  - @whitehash/chain-reader@0.0.7
+  - @whitehash/market@0.0.4
+
 ## 0.0.7
 
 ### Patch Changes

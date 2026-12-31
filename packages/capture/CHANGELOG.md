@@ -1,5 +1,12 @@
 # @whitehash/capture
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [a404cd3]
+  - @whitehash/core@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes
