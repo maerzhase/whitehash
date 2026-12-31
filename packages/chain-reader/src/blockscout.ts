@@ -261,6 +261,7 @@ export async function buildEvmTokensRefreshingStale(
 
   // Fetch refreshed metadata concurrently (one fetch per stale token).
   const freshMeta = new Map<number, Record<string, unknown> | null>()
+  const unreachable = new Set<string>()
   {
     const indices = [...refreshedUris.keys()]
     let next = 0
@@ -269,7 +270,10 @@ export async function buildEvmTokensRefreshingStale(
       Array.from({ length: Math.min(concurrency, indices.length) }, async () => {
         while (next < indices.length) {
           const i = indices[next++]!
-          freshMeta.set(i, await fetchEvmMetadata(refreshedUris.get(i) ?? null, config))
+          freshMeta.set(
+            i,
+            await fetchEvmMetadata(refreshedUris.get(i) ?? null, config, unreachable),
+          )
         }
       }),
     )
@@ -302,7 +306,7 @@ export async function buildEvmTokensRefreshingStale(
     }
   })
 
-  await recoverUnavailableTokens(chain, config, tokens, onProgress)
+  await recoverUnavailableTokens(chain, config, tokens, unreachable, onProgress)
   return tokens
 }
 
@@ -311,6 +315,7 @@ async function recoverUnavailableTokens(
   chain: EvmChain,
   config: ChainReaderConfig,
   tokens: WhitehashToken[],
+  unreachable: Set<string>,
   onProgress?: ProgressCallback,
 ): Promise<void> {
   const missing = tokens.filter(token => !token.assigned || !token.artifactUri)
@@ -322,7 +327,7 @@ async function recoverUnavailableTokens(
   })
   let recovered: Awaited<ReturnType<typeof recoverEvmTokens>>
   try {
-    recovered = await recoverEvmTokens(chain, config, missing)
+    recovered = await recoverEvmTokens(chain, config, missing, unreachable)
   } catch (err) {
     // The metadata result is still valid on its own; recovery only adds to it.
     onProgress?.({

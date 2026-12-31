@@ -51,12 +51,14 @@ export function buildEvmArtifactUri(input: {
 /**
  * Recover tokens from contract state. Order-preserving; an entry is null when
  * the token has no seed yet or its contract does not expose these reads.
- * Rejects only when the RPC itself fails.
+ * Rejects only when the RPC itself fails. `unreachable` is as in
+ * `fetchEvmMetadata`.
  */
 export async function recoverEvmTokens(
   chain: EvmChain,
   config: ChainReaderConfig,
   items: { contract: string; tokenId: string }[],
+  unreachable?: Set<string>,
 ): Promise<(RecoveredEvmToken | null)[]> {
   if (items.length === 0) return []
   const client = makeEvmPublicClient(chain, config)
@@ -137,7 +139,7 @@ export async function recoverEvmTokens(
       client,
       chain,
       rest.map(index => items[index]!),
-      uri => fetchEvmMetadata(uri, config),
+      uri => fetchEvmMetadata(uri, config, unreachable),
     )
     rest.forEach((index, position) => {
       output[index] = recovered[position] ?? null

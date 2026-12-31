@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { defaultResolverConfig } from "@whitehash/resolve"
-import { discoverEvmProjectTokenRefsViaRpc, getEvmWalletTokens, isEvmAddress } from "./evm.js"
+import {
+  discoverEvmProjectTokenRefsViaRpc,
+  fetchEvmMetadata,
+  getEvmWalletTokens,
+  isEvmAddress,
+} from "./evm.js"
 import type { ChainReaderConfig } from "./types.js"
 import type { PublicClient } from "viem"
 
@@ -64,6 +69,27 @@ describe("discoverEvmProjectTokenRefsViaRpc", () => {
     expect(result.strategy).toBe("mint-logs")
     expect(result.tokens.map(token => token.tokenId)).toEqual(["4", "9"])
     expect(getLogs).toHaveBeenCalledOnce()
+  })
+})
+
+describe("fetchEvmMetadata", () => {
+  it("waits only once for an IPFS folder no gateway can find", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort())
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("aborted"))
+    try {
+      const config = { resolver: defaultResolverConfig() }
+      const unreachable = new Set<string>()
+      await fetchEvmMetadata("ipfs://QmLost/1/metadata.json", config, unreachable)
+      expect([...unreachable]).toEqual(["QmLost"])
+      const requests = fetchMock.mock.calls.length
+      await expect(
+        fetchEvmMetadata("ipfs://QmLost/2/metadata.json", config, unreachable),
+      ).resolves.toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(requests)
+    } finally {
+      timeout.mockRestore()
+      fetchMock.mockRestore()
+    }
   })
 })
 

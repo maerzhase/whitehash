@@ -540,11 +540,22 @@ export async function readTokenUris(
   return out
 }
 
+const ipfsRoot = (uri: string): string | undefined => /^ipfs:\/\/([^/?#]+)/.exec(uri)?.[1]
+
+/**
+ * Read a metadata document, or null when it is unavailable. Pass one
+ * `unreachable` set across related reads to wait only once for IPFS content
+ * that no gateway can find: a folder is usually lost as a whole.
+ */
 export async function fetchEvmMetadata(
   metadataUri: string | null,
   config: ChainReaderConfig,
+  unreachable?: Set<string>,
 ): Promise<Record<string, unknown> | null> {
   if (!metadataUri) return null
+  const root = ipfsRoot(metadataUri)
+  if (root && unreachable?.has(root)) return null
+  const signal = AbortSignal.timeout(METADATA_TIMEOUT_MS)
   try {
     // data:application/json;base64,... — decode inline
     if (metadataUri.startsWith("data:")) {
@@ -557,11 +568,10 @@ export async function fetchEvmMetadata(
       return JSON.parse(json) as Record<string, unknown>
     }
     const { fetchWithGatewayFallback } = await import("@whitehash/resolve")
-    const res = await fetchWithGatewayFallback(metadataUri, config.resolver, {
-      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
-    })
+    const res = await fetchWithGatewayFallback(metadataUri, config.resolver, { signal })
     return (await res.json()) as Record<string, unknown>
   } catch {
+    if (root && signal.aborted) unreachable?.add(root)
     return null
   }
 }
