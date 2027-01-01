@@ -2050,7 +2050,11 @@ console.log(result.features, result.triggeredBy, result.timing)`}
           />
           <Callout className="mt-5">
             Configure <code>allowlist</code> on every publicly reachable endpoint. Without it, an
-            artwork URL can turn Chromium into an SSRF path to private network services.
+            artwork URL can turn Chromium into an SSRF path to private network services. Entries
+            match an exact origin and, optionally, the start of the path. They also apply to
+            redirects, so include every address your gateway redirects to. Files, frames, and popups
+            an artwork opens are not limited, so also block private addresses in the browser's
+            network.
           </Callout>
         </DocsSection>
         <DocsSection title="Choose a capture mode">

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { WhitehashToken } from "@whitehash/chain-reader"
@@ -278,6 +278,20 @@ describe("single-token archives", () => {
 
     await writeFile(join(tokenDir, "metadata.json"), '{"tampered":true}\n')
     await expect(verifyArchive(outDir)).rejects.toThrow("Integrity mismatch")
+  })
+
+  it("covers an artwork file named integrity.json", async () => {
+    const { outDir, token } = await createArchive()
+    const tokenDir = join(outDir, "tezos:mainnet", token.contract, token.tokenId)
+    await writeFile(join(tokenDir, "artifact", "integrity.json"), "{}")
+    await expect(verifyArchive(outDir)).rejects.toThrow("artifact/integrity.json")
+  })
+
+  it.skipIf(process.platform === "win32")("rejects links in the artwork folder", async () => {
+    const { outDir, token } = await createArchive()
+    const tokenDir = join(outDir, "tezos:mainnet", token.contract, token.tokenId)
+    await symlink(join(outDir, "manifest.json"), join(tokenDir, "artifact", "link.txt"))
+    await expect(verifyArchive(outDir)).rejects.toThrow("other than files and folders")
   })
 
   it("compares a valid archive with the exact current token identity and state", async () => {

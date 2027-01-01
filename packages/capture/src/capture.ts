@@ -1,5 +1,5 @@
 import type { Browser, Page } from "puppeteer-core"
-import { assertUrlAllowed } from "./allowlist.js"
+import { assertUrlAllowed, guardNavigations } from "./allowlist.js"
 import { isBrowserProvider } from "./browser/provider.js"
 import { CaptureError, asCaptureError } from "./errors.js"
 import { extractFeatures } from "./features.js"
@@ -71,10 +71,17 @@ export async function capture(options: CaptureOptions): Promise<CaptureResult> {
           }
         : { width: 800, height: 800, deviceScaleFactor: 1 },
     )
+    const assertNavigationsAllowed = options.allowlist
+      ? await guardNavigations(page, options.allowlist)
+      : async () => {}
     const trigger = await installTriggerController(page)
     try {
       const navigateStart = now()
-      await navigate(page, options.url, options.navigationTimeoutMs ?? 200_000)
+      try {
+        await navigate(page, options.url, options.navigationTimeoutMs ?? 200_000)
+      } finally {
+        await assertNavigationsAllowed()
+      }
       const navigateMs = now() - navigateStart
 
       const triggerStart = now()
@@ -112,6 +119,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureResult> {
       assertOutputLimits(image, width, height, options)
       const captureMs = now() - captureStart
       const features = options.withFeatures === false ? [] : await extractFeatures(page)
+      await assertNavigationsAllowed()
 
       return {
         image,

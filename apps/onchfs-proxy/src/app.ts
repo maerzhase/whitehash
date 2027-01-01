@@ -20,7 +20,23 @@ import { DEFAULT_NETWORK_SLUG, PROXY_NETWORKS, rpcsFor, type ProxyNetwork } from
 
 type ResolveFn = (uri: string) => Promise<OnchfsResponse>
 
+// Response headers come from on-chain metadata, which anyone can write.
+const ARTWORK_HEADERS = ["content-type", "content-encoding"]
+
+function artworkHeaders(response: OnchfsResponse): Headers {
+  const source = new Headers(response.headers as Record<string, string>)
+  const headers = new Headers()
+  const redirect = response.status >= 300 && response.status < 400
+  for (const name of redirect ? [...ARTWORK_HEADERS, "location"] : ARTWORK_HEADERS) {
+    const value = source.get(name)
+    if (value !== null) headers.set(name, value)
+  }
+  return headers
+}
+
 export interface AppOptions {
+  /** Replaces the on-chain resolver, for example in tests. */
+  resolve?: (networkSlug: string, uri: string) => Promise<OnchfsResponse>
   /** Environment for RPC overrides. Defaults to process.env when available. */
   env?: Record<string, string | undefined>
 }
@@ -62,6 +78,10 @@ export function createApp(options: AppOptions = {}): Hono {
   )
 
   app.get("/*", async c => {
+    // Every artwork shares this origin, so a worker could take over the others.
+    if (c.req.header("service-worker") === "script") {
+      return c.json({ error: "service workers are not supported" }, 403)
+    }
     const path = c.req.path // e.g. "/eip155-8453/{cid}/index.html"
     const segments = path.replace(/^\/+/, "").split("/")
     const first = segments[0] ?? ""
@@ -84,11 +104,20 @@ export function createApp(options: AppOptions = {}): Hono {
     const uri = onchfsPath + url.search
 
     try {
-      const response = await resolve(uri)
-      const headers = new Headers(response.headers as Record<string, string>)
+      const response = options.resolve
+        ? await options.resolve(network.slug, uri)
+        : await resolve(uri)
+      const headers = artworkHeaders(response)
       // Content is immutable (content-addressed) — cache hard.
       if (response.status === 200) {
-        headers.set("cache-control", "public, max-age=31536000, immutable")
+        // A shared cache must not answer a worker registration with a stored script.
+        const type = headers.get("content-type")
+        const script = type === null || /script/i.test(type)
+        headers.set(
+          "cache-control",
+          `${script ? "private" : "public"}, max-age=31536000, immutable`,
+        )
+        if (script) headers.set("vary", "Service-Worker")
       }
       // Copy into a plain ArrayBuffer to satisfy BodyInit across TS lib targets.
       const body = response.content.slice().buffer

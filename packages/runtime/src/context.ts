@@ -77,45 +77,50 @@ export function runtimeContext(initial: RuntimeParams): IRuntimeContext {
   }
 
   _runtime.definition = enhanceRuntimeDefinition(_runtime)
-  _runtime.details = getDetails()
+  _runtime.details = getDetails(_runtime)
 
-  function getDetails() {
+  function getDetails(runtime: RuntimeWholeState) {
     return {
       params: {
         inputBytes: serializeParamsOrNull(
-          _runtime.state.params || {},
-          _runtime.definition.params || [],
+          runtime.state.params || {},
+          runtime.definition.params || [],
         ),
-        bytesSize: sumBytesParams(_runtime.definition.params || []),
+        bytesSize: sumBytesParams(runtime.definition.params || []),
       },
       stateHash: {
-        soft: hashRuntimeState(_runtime.state),
-        hard: hashRuntimeHardState(_runtime.state, _runtime.definition.params),
+        soft: hashRuntimeState(runtime.state),
+        hard: hashRuntimeHardState(runtime.state, runtime.definition.params),
       },
       definitionHash: {
-        params: quickHash(jsonStringifyBigint(_runtime.definition.params)),
+        params: quickHash(jsonStringifyBigint(runtime.definition.params)),
       },
     }
+  }
+
+  // Details are derived first, so invalid data throws without being kept.
+  function commit(next: RuntimeWholeState) {
+    _runtime = { ...next, details: getDetails(next) }
+    emitter.emit("context-changed", _runtime)
+    return _runtime
   }
 
   return {
     state: () => _runtime.state,
     updateState: (newState: Partial<RuntimeState>) => {
-      _runtime.state = mergeWithKeepingUint8ArrayType(cloneDeep(_runtime.state), newState)
-      _runtime.details = getDetails()
-      emitter.emit("context-changed", _runtime)
-      return _runtime
+      const state = mergeWithKeepingUint8ArrayType(cloneDeep(_runtime.state), newState)
+      return commit({ ..._runtime, state })
     },
     definition: () => _runtime.definition,
     updateDefinition: (newDefinition: Partial<RuntimeDefinition>) => {
-      _runtime.definition = mergeWithKeepingUint8ArrayType(
+      const definition = mergeWithKeepingUint8ArrayType(
         cloneDeep(_runtime.definition),
         newDefinition,
       )
-      _runtime.definition = enhanceRuntimeDefinition(_runtime)
-      _runtime.details = getDetails()
-      emitter.emit("context-changed", _runtime)
-      return _runtime
+      return commit({
+        ..._runtime,
+        definition: enhanceRuntimeDefinition({ ..._runtime, definition }),
+      })
     },
     output: () => _runtime.output,
     updateOutput: (newOutput: Partial<RuntimeOutput>) => {
@@ -125,11 +130,8 @@ export function runtimeContext(initial: RuntimeParams): IRuntimeContext {
     },
     whole: () => _runtime,
     update: (data: DeepPartial<RuntimeWholeState>) => {
-      _runtime = mergeWithKeepingUint8ArrayType(cloneDeep(_runtime), data)
-      _runtime.definition = enhanceRuntimeDefinition(_runtime)
-      _runtime.details = getDetails()
-      emitter.emit("context-changed", _runtime)
-      return _runtime
+      const next = mergeWithKeepingUint8ArrayType(cloneDeep(_runtime), data)
+      return commit({ ...next, definition: enhanceRuntimeDefinition(next) })
     },
     details: () => _runtime.details,
     emitter,
