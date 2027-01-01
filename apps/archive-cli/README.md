@@ -301,7 +301,8 @@ Until a run into a folder has finished, the folder contains `.whitehash-unfinish
 `verify` refuses it.
 
 Only one run can write to a folder at a time. Files that you add next to an artwork's own
-are kept, and the next run records them so that `verify` accepts them. Do not add files
+are kept, and the next run records them, or your changes to them, so that `verify` accepts
+them. Do not add files
 inside an `artifact/` folder.
 
 An artwork whose preview images did not load counts as saved, because it runs without
@@ -345,7 +346,7 @@ exits with an error, even though the files that are there passed:
 
 An archive made with `--limit` is also called incomplete, but without an error, because
 the rest was left out on purpose. Archives made before version 0.0.12 do not record what
-was skipped, so they cannot be recognized as incomplete.
+was skipped or which previews did not load, so they cannot be recognized as incomplete.
 
 If a file no longer matches its recorded hash, verification names the folder and the
 files to inspect. Restore them, or run the command that made the archive again.

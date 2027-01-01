@@ -53,6 +53,7 @@ import {
   fileHashes,
   ENTRY_FILE,
   isOwned,
+  isRewrittenFile,
   isSystemFile,
   TokenVerifier,
   UNFINISHED_DIR,
@@ -242,6 +243,7 @@ class ArchiveWriter {
   private readonly saved = new Map<string, string>()
   reused = 0
   private locked = false
+  private claimed = false
   /** Whether an earlier run into this folder was cut short. */
   private interrupted = false
   /** Artworks an earlier run skipped, by path, and whether it even tried them. */
@@ -273,25 +275,33 @@ class ArchiveWriter {
     if (writing.has(this.root)) throw busy(process.pid)
     writing.add(this.root)
     this.locked = true
+    const read = async () => Number(await readFile(path, "utf8").catch(() => ""))
     await mkdir(this.unfinished, { recursive: true })
     const claim = () => writeFile(path, String(process.pid), { flag: "wx" })
     try {
       await claim()
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause
-      const read = async () => Number(await readFile(path, "utf8").catch(() => ""))
       // Empty while another run is just creating it.
       const pid = (await read()) || (await sleep(200).then(read))
       if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && isRunning(pid)) {
         throw busy(pid)
       }
       await rm(path, { force: true })
-      await claim()
+      // Another run may be taking over at the same time. The last claim counts.
+      await claim().catch((cause: NodeJS.ErrnoException) => {
+        if (cause.code !== "EEXIST") throw cause
+      })
+      await sleep(100)
+      const owner = await read()
+      if (owner !== process.pid) throw busy(owner)
     }
+    this.claimed = true
   }
 
-  /** Let this process write to the folder again. */
-  release(): void {
+  /** Let other runs write to the folder again. */
+  async release(): Promise<void> {
+    if (this.claimed) await rm(join(this.unfinished, "process"), { force: true })
     if (this.locked) writing.delete(this.root)
   }
 
@@ -394,7 +404,7 @@ class ArchiveWriter {
     ) as Record<string, string>
     return new Map(
       Object.entries(integrity).flatMap(([path, hash]) =>
-        path.startsWith("artifact/") && !isSystemFile(path)
+        path.startsWith("artifact/") && !isRewrittenFile(path)
           ? [[path.slice("artifact/".length), hash]]
           : [],
       ),
@@ -840,6 +850,6 @@ export async function writeArchive(options: WriteArchiveOptions): Promise<Archiv
       { cause },
     )
   } finally {
-    writer.release()
+    await writer.release()
   }
 }

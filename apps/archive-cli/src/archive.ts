@@ -357,7 +357,7 @@ export async function archiveProject(options: ArchiveProjectOptions): Promise<Ar
     warnings.push(`${minted - found} of ${minted} minted iterations could not be found`)
   }
   if (found === 0) throw new Error(`No iterations found for ${ref.chain}/${ref.id}`)
-  const limited = options.limit !== undefined && options.limit < found
+  const limited = options.limit !== undefined && options.limit < project.tokens.length
   return writeArchive({
     tokens: project.tokens.slice(0, options.limit),
     found: limited ? found : project.tokens.length,

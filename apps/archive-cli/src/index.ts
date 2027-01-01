@@ -1161,7 +1161,7 @@ if (invokedPath && import.meta.url === pathToFileURL(invokedPath).href) {
     } else {
       console.error(
         process.env.WHITEHASH_DEBUG === "1" && error instanceof Error
-          ? (error.stack ?? message)
+          ? safeText(error.stack ?? message)
           : `Error: ${message}`,
       )
     }

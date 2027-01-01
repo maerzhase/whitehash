@@ -71,6 +71,10 @@ export interface ArchiveVerification {
 export const isSystemFile = (path: string) =>
   /(?:^|\/)(?:\.DS_Store|\._[^/]*|Thumbs\.db|desktop\.ini)$/i.test(path)
 
+/** The ones that are rewritten when a folder is viewed, even if they came with the artwork. */
+export const isRewrittenFile = (path: string) =>
+  /(?:^|\/)(?:\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(path)
+
 export const ENTRY_FILE = "archive-entry.json"
 
 /** Whether a path in a token or generator folder belongs to the archive, not to the person. */
@@ -106,8 +110,8 @@ export async function fileHashes(root: string): Promise<Record<string, string>> 
 }
 
 /**
- * With `scratch`, a folder on the same disk, files that a person added next to the
- * archive's own are not an error but are recorded.
+ * With `scratch`, a folder on the same disk, only the archive's own files have to be
+ * unchanged. What a person added, edited, or removed next to them is recorded.
  */
 async function checkIntegrity(directory: string, label: string, scratch?: string): Promise<number> {
   const expected = JSON.parse(await readFile(join(directory, "integrity.json"), "utf8")) as Record<
@@ -116,13 +120,17 @@ async function checkIntegrity(directory: string, label: string, scratch?: string
   >
   const actual = await fileHashes(directory)
   const mismatchedFiles = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].filter(
-    path => expected[path] !== actual[path] && !isSystemFile(path),
+    path =>
+      expected[path] !== actual[path] &&
+      !(Object.hasOwn(expected, path) ? isRewrittenFile(path) : isSystemFile(path)),
   )
-  const added = mismatchedFiles.every(path => !Object.hasOwn(expected, path) && !isOwned(path))
-  if (scratch && mismatchedFiles.length > 0 && added) {
+  if (scratch && mismatchedFiles.length > 0 && !mismatchedFiles.some(isOwned)) {
     const record = join(scratch, "integrity.json")
     const all = { ...expected }
-    for (const path of mismatchedFiles) all[path] = actual[path]!
+    for (const path of mismatchedFiles) {
+      if (actual[path]) all[path] = actual[path]
+      else delete all[path]
+    }
     await writeFile(record, JSON.stringify(all, null, 2) + "\n")
     await rename(record, join(directory, "integrity.json"))
   } else if (mismatchedFiles.length > 0) {

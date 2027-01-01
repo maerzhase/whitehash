@@ -257,6 +257,8 @@ describe("resuming", () => {
   it("continues an interrupted run and never calls it verified", async () => {
     await interruptAt(2)
     await expect(verifyArchive(root)).rejects.toThrow("not finished")
+    // Other processes can take over, although this one is still running.
+    expect(await readdir(join(root, ".whitehash-unfinished"))).not.toContain("process")
     // As after a crash in the middle of a write.
     await appendFile(join(root, ".whitehash-unfinished", "saved.jsonl"), `{"path":"tez`)
     const again = gateway(shared, other)
@@ -350,6 +352,10 @@ describe("keeping what earlier runs saved", () => {
     await symlink("notes.txt", join(tokenDir(2), "link"))
     const manifest = await wallet([a, b], gateway().fetcher)
     expect(ids(manifest)).toEqual(["1", "2"])
+    await writeFile(join(tokenDir(2), "notes.txt"), "edited")
+    expect(ids(await wallet([a, b], gateway().fetcher))).toEqual(["1", "2"])
+    await rm(join(tokenDir(2), "notes.txt"))
+    expect(ids(await wallet([a, b], gateway().fetcher))).toEqual(["1", "2"])
     // Finder rewrites its file at any time.
     await writeFile(join(tokenDir(1), ".DS_Store"), "changed")
     await expect(verifyArchive(root)).resolves.toMatchObject({ tokens: 2 })
@@ -493,6 +499,10 @@ describe("project archives", () => {
   it("does not present a limited run as the whole project", async () => {
     const manifest = await project(tokens, gateway(shared).fetcher, 2)
     expect(manifest.incomplete?.limited).toEqual({ requested: 2, found: 4 })
+    // One that is not reached leaves nothing out, so the unread iteration is named.
+    const all = await project(tokens, gateway(shared).fetcher, 9)
+    expect(all.incomplete).toMatchObject({ skipped: [{ tokenId: "4" }] })
+    expect(all.incomplete).not.toHaveProperty("limited")
   })
 
   it("downloads only the differing page of early Tezos tokens", async () => {
