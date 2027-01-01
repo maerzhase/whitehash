@@ -1,6 +1,6 @@
 {
   "name": "@whitehash/market",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "On-demand fxhash market history indexing from public chain infrastructure — per-project listings, offers, and sales backfill with portable JSON and SQLite artifacts.",
   "license": "MIT",
   "repository": {

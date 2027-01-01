@@ -1,5 +1,15 @@
 # @whitehash/docs
 
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [65fa244]
+  - @whitehash/chain-reader@0.0.8
+  - @whitehash/react@0.0.9
+  - @whitehash/market@0.0.5
+  - @whitehash/ui@0.0.10
+
 ## 0.0.9
 
 ### Patch Changes
