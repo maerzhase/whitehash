@@ -116,9 +116,23 @@ Changesets release pull request through `.github/workflows/release.yml`. Merging
 pull request applies package versions and changelogs, builds the workspace, publishes
 the public packages to npm, and creates GitHub releases.
 
-The release workflow requires an `NPM_TOKEN` Actions secret with publish access to the
-`@whitehash` npm scope. The private docs and proxy applications are versioned but are
-not published.
+Publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), so the
+workflow needs no npm token. It depends on settings outside this repository:
+
+- The GitHub environment `npm` allows deployments from `main` only.
+- Each public package on npm trusts this repository, the workflow file `release.yml`, and the
+  `npm` environment, with `npm publish` allowed. npm drops a new trust setting that is not
+  used for a publish within two days, so add it just before a release of that package.
+- A new package has to be published once by hand before npm lets you add that trust.
+
+The release workflow runs the CI checks itself: on the release pull request, where the result
+appears as `build`, and again on the merged commit before it publishes. A failed check stops
+the release. GitHub accepts a result for seven days, so rerun the latest Release run if the
+pull request is older.
+
+The release pull request says that you need to publish yourself. You do not: the separate
+publish job does it after the merge. The private docs and proxy applications are versioned
+but are not published.
 
 ## Repository skills
 
