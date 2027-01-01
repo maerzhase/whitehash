@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { mkdir, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { dirname, resolve, sep } from "node:path"
 
 export interface ExtractedCar {
   files: Map<string, Uint8Array>
@@ -191,6 +191,25 @@ export function safePath(path: string): string {
   return normalized
 }
 
+/** Like `safePath`, but a folder ("sub/") stands for the index page served there. */
+export function safeFilePath(path: string): string {
+  const safe = safePath(path || "index.html")
+  return safe.endsWith("/") ? `${safe}index.html` : safe
+}
+
+/** Write one artwork file, refusing any path that would leave its folder. */
+export async function writeArtifactFile(
+  directory: string,
+  path: string,
+  content: Uint8Array,
+): Promise<void> {
+  const root = resolve(directory)
+  const destination = resolve(root, safeFilePath(path))
+  if (!destination.startsWith(root + sep)) throw new Error(`Unsafe archive path: ${path}`)
+  await mkdir(dirname(destination), { recursive: true })
+  await writeFile(destination, content)
+}
+
 export function extractCar(car: Uint8Array, rootCid: string): ExtractedCar {
   const blocks = parseCar(car)
   const files = new Map<string, Uint8Array>()
@@ -232,9 +251,5 @@ export function extractCar(car: Uint8Array, rootCid: string): ExtractedCar {
 }
 
 export async function writeExtractedCar(result: ExtractedCar, output: string): Promise<void> {
-  for (const [path, content] of result.files) {
-    const destination = join(output, safePath(path))
-    await mkdir(dirname(destination), { recursive: true })
-    await writeFile(destination, content)
-  }
+  for (const [path, content] of result.files) await writeArtifactFile(output, path, content)
 }

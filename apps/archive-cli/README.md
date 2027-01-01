@@ -243,6 +243,7 @@ When an Ethereum or Base token's metadata is offline, its seed and on-chain gene
 rebuilt from contract state. `metadata.json` is then `null`, and previews are missing.
 Tokens whose contract does not reference the generator code are skipped with a message.
 On-chain (onchfs) artwork on these chains is copied from its exact directory listing.
+On every chain, a token is refused if one of its file paths points outside its artwork folder.
 
 The command never deletes its output directory. It replaces files it owns and preserves
 unrelated files. Publication is not enabled yet.
