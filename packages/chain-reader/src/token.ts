@@ -2,6 +2,7 @@ import { buildEvmTokensRefreshingStale } from "./blockscout.js"
 import { normalizeMetadata } from "./metadata.js"
 import { isEvmChain, isTezosChain, TEZOS_NETWORKS } from "./networks.js"
 import type { ProjectRef, TokenRef } from "./refs.js"
+import { currentTezosMetadata, tzktFetch } from "./tezos.js"
 import type { ChainReaderConfig, WhitehashToken } from "./types.js"
 
 /**
@@ -50,11 +51,14 @@ export async function getToken(
     "",
   )
   const url = `${base}/v1/tokens?contract=${encodeURIComponent(ref.contract)}&tokenId=${encodeURIComponent(ref.tokenId)}&limit=1`
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`TzKT HTTP ${response.status} for token ${ref.tokenId}`)
-  const [value] = (await response.json()) as Array<{ metadata?: Record<string, unknown> | null }>
+  const [value] = await tzktFetch<Array<{ metadata?: Record<string, unknown> | null }>>(url)
   if (!value) return null
-  const metadata = normalizeMetadata(value.metadata ?? {})
+  const raw = await currentTezosMetadata(ref.chain, config, {
+    contract: ref.contract,
+    tokenId: ref.tokenId,
+    metadata: value.metadata ?? null,
+  })
+  const metadata = normalizeMetadata(raw ?? {})
   return {
     chain: ref.chain,
     contract: ref.contract,
@@ -69,6 +73,6 @@ export async function getToken(
     attributes: metadata.attributes,
     assigned: metadata.assigned,
     metadataUri: null,
-    raw: value.metadata ?? null,
+    raw,
   }
 }

@@ -111,6 +111,7 @@ export async function recoverOpenFormTokens(
     [...versions.values()].map(({ contract, version }) => call(contract, "versionInfo", [version])),
   )
   const code = new Map<string, VersionCode | null>()
+  const unread = new Set<string>()
   await Promise.all(
     [...versions.keys()].map(async (key, index) => {
       const info = versionInfos[index]
@@ -124,6 +125,7 @@ export async function recoverOpenFormTokens(
         last > 0n ? fetchMetadata(`${uri}/${last}/metadata.json`) : null,
       ])
       const metadata = project ?? token
+      if (!metadata) unread.add(key)
       code.set(key, versionCode(metadata))
     }),
   )
@@ -166,6 +168,7 @@ export async function recoverOpenFormTokens(
               ancestorSeeds: seeds as string[],
             })
           : null,
+      ...(unread.has(`${contract}:${version}`) ? { generatorUnread: true as const } : {}),
     }
   })
 }

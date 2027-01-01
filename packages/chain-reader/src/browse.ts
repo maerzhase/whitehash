@@ -19,7 +19,7 @@ import {
 } from "./blockscout.js"
 import { normalizeCaptureSettings, normalizeMetadata } from "./metadata.js"
 import { TEZOS_NETWORKS } from "./networks.js"
-import { hexToUtf8 } from "./tezos.js"
+import { hexToUtf8, tzktFetch } from "./tezos.js"
 import type {
   ChainId,
   ChainReaderConfig,
@@ -239,13 +239,14 @@ export async function listTezosProjectTokens(
       const url =
         `${tzktBase(chain, config)}/v1/tokens?contract=${contract}` +
         `&metadata.name.as=${pattern}&limit=${limit}&offset=${offset}&${sort}=tokenId`
-      const res = await fetchImpl(url)
-      if (!res.ok) return []
-      return (await res.json()) as {
-        contract?: { address?: string }
-        tokenId?: string
-        metadata?: Record<string, unknown> | null
-      }[]
+      // Rejects on failure: an empty page would make a partial listing look whole.
+      return tzktFetch<
+        {
+          contract?: { address?: string }
+          tokenId?: string
+          metadata?: Record<string, unknown> | null
+        }[]
+      >(url, fetchImpl)
     }),
   )
 

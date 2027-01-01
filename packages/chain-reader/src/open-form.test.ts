@@ -74,6 +74,20 @@ describe("recoverOpenFormTokens", () => {
     expect(token).toMatchObject({ name: "DIORAMAS #52", generatorUri })
   })
 
+  it("tells a document it could not read from a contract that names none", async () => {
+    const recover = async (uri: string) => {
+      const items = [{ contract, tokenId: "52" }]
+      return (
+        await recoverOpenFormTokens(fakeClient({ uri }), "eip155:8453", items, async () => null)
+      )[0]
+    }
+    expect(await recover("ipfs://QmLost")).toMatchObject({
+      generatorUri: null,
+      generatorUnread: true,
+    })
+    expect(await recover("")).not.toHaveProperty("generatorUnread")
+  })
+
   it("claims no artwork when an ancestor seed is missing", async () => {
     const [token] = await recoverOpenFormTokens(
       fakeClient({ missingSeed: "15" }),

@@ -77,6 +77,12 @@ For one project, write a portable JSON index:
 npx @whitehash/archive project v2:13944
 ```
 
+To keep all of a project's artwork instead, download it into an offline gallery:
+
+```bash
+npx @whitehash/archive project v2:13944 --offline
+```
+
 For one token, write a smaller portable JSON index:
 
 ```bash
@@ -141,6 +147,31 @@ npx @whitehash/archive project \
 Full chain IDs such as `tezos:mainnet` and `eip155:8453` are accepted alongside the
 aliases. Existing serialized refs such as `project/tezos:mainnet/v2:13944` also remain
 valid, but they are primarily intended for routes and persisted identifiers.
+
+## Archive a project
+
+Add `--offline` to download every iteration of a project instead of writing the index:
+
+```bash
+npx @whitehash/archive project v2:13944 --offline
+npx @whitehash/archive project \
+  base:0x50c04A6B066d659Fe2F66F6388Cf8dD394036632 \
+  --offline \
+  --out ./dom2
+```
+
+The default output is `whitehash-project-<id>/`. It is the same kind of archive that
+`wallet` makes, and it can be skipped, continued, and verified in the same way. One thing
+differs: iterations of a project usually run the same code with another seed, so that code
+is downloaded once and kept in `generators/`. Keep the folder together, because the token
+pages need it. Verify it with version 0.0.12 or newer; older ones do not know this layout. The earliest Tezos projects stored a separate folder for every token.
+There, only the files that differ are downloaded again, and identical files share their
+disk space where the file system allows it. Copying such an archive to another disk can
+make it larger.
+
+Iterations come from the contracts, not just from an indexer's list, so the command can
+name those it could not read. It works without Blockscout. `--limit <n>` saves the first
+n iterations and marks the archive as incomplete.
 
 ## Backfill market history
 
@@ -236,17 +267,55 @@ Options:
 - `--limit <n>`: archive at most this many discovered tokens, useful for sampling.
 - `--gateway <url>`: use this IPFS gateway instead of the defaults; repeatable.
 
-If a chain cannot be read, the command warns that tokens may be missing. It fails when
-nothing could be read, rather than reporting an empty wallet.
+If a chain cannot be read, the command warns that tokens may be missing, and keeps the
+tokens an earlier run saved from it. It fails when nothing could be read, rather than
+reporting an empty wallet.
+
+### Artworks that cannot be saved
+
+Real collections contain artworks whose files are gone, so one of them does not stop the
+others. It is skipped, and the end of the run says what is missing and why:
+
+```text
+Archived 156 tokens to ./whitehash-archive
+
+! The archive is incomplete:
+  87 artworks: its files could not be downloaded from IPFS (no data for 30 seconds)
+    Kraswerk #553, Kraswerk #554, Kraswerk #555, Kraswerk #556, Kraswerk #557, and 82 more
+
+Run the same command again to retry. Artworks that are already saved are kept.
+```
+
+The gallery shows the same list, and `manifest.json` has all of it under `incomplete`. Each
+skipped token has a `kind`: `failed` when something could not be read this time, `refused`
+when its files cannot be archived safely or would not work offline, and `unavailable` when
+no artwork was found for it, such as before a reveal. The command exits with an error if
+anything failed or was refused, and if no artwork could be saved.
+
+### Continue or repeat a run
+
+Run the same command again after an interruption, or to retry what failed. Every saved
+artwork is checked against its recorded hashes first. Intact ones are kept, including when
+their source has since gone offline. Damaged and half-written ones are downloaded again.
+Until a run into a folder has finished, the folder contains `.whitehash-unfinished/` and
+`verify` refuses it.
+
+Only one run can write to a folder at a time. Files that you add next to an artwork's own
+are kept, and the next run records them so that `verify` accepts them. Do not add files
+inside an `artifact/` folder.
+
+An artwork whose preview images did not load counts as saved, because it runs without
+them. The next run asks for those images again.
 
 When an Ethereum or Base token's metadata is offline, its seed and on-chain generator are
 rebuilt from contract state. `metadata.json` is then `null`, and previews are missing.
-Tokens whose contract does not reference the generator code are skipped with a message.
+Tokens whose contract does not reference the generator code are skipped.
 On-chain (onchfs) artwork on these chains is copied from its exact directory listing.
 On every chain, a token is refused if one of its file paths points outside its artwork folder.
 
 The command never deletes its output directory. It replaces files it owns and preserves
-unrelated files. Publication is not enabled yet.
+unrelated files. Use one folder per wallet or project, because the gallery and manifest
+list what the last command asked for. Publication is not enabled yet.
 
 ## Verify an archive
 
@@ -264,9 +333,22 @@ On success, the CLI explains what it checked in plain language:
   Local hashes, files, references, and paths all passed.
 ```
 
-If a file no longer matches its recorded hash, verification names the token and the
-files to inspect, then suggests restoring the original archive or recreating it from
-the token before trying again.
+If the archive lacks artworks, the result says so instead, lists them, and the command
+exits with an error, even though the files that are there passed:
+
+```text
+! Archive is incomplete
+  156 tokens · 1214 files checked. Those are intact, but this is missing:
+  87 artworks: its files could not be downloaded from IPFS (no data for 30 seconds)
+    Kraswerk #553, Kraswerk #554, Kraswerk #555, Kraswerk #556, Kraswerk #557, and 82 more
+```
+
+An archive made with `--limit` is also called incomplete, but without an error, because
+the rest was left out on purpose. Archives made before version 0.0.12 do not record what
+was skipped, so they cannot be recognized as incomplete.
+
+If a file no longer matches its recorded hash, verification names the folder and the
+files to inspect. Restore them, or run the command that made the archive again.
 
 It checks local integrity hashes, required files, complete local references, and path
 safety. It does not contact a blockchain, verify ownership, authenticate a signature,
@@ -299,9 +381,13 @@ available. Ownership is mutable and is not captured by the archive token model, 
 explicitly not checked. Public RPCs/indexers and content gateways are trust dependencies;
 the result is not a signed proof or provider consensus.
 
+From code, `archiveWallets()`, `archiveProject()`, and `archiveToken()` make the same
+archives and resolve with the manifest. They reject when nothing could be saved, so check
+`manifest.incomplete` before treating a result as whole. `verifyArchive(root)` returns the
+same `incomplete` record.
+
 Programmatic callers use `verifyArchiveOnchain(root, { client?, gateways? })` and receive the same
 structured statuses and per-field checks. Inject a configured Whitehash client to choose
 infrastructure or to run deterministic local tests.
 
-The existing `project`, `token`, `wallet`, and offline `verify` commands retain their behavior.
 The older `index <project>` and implicit-address forms remain accepted for compatibility.

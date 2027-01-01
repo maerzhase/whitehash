@@ -1,9 +1,18 @@
 #!/usr/bin/env node
-import { archiveToken, archiveWallets, verifyArchive, verifyArchiveOnchain } from "./archive.js"
+import {
+  archiveProject,
+  archiveToken,
+  archiveWallets,
+  type ArchiveManifest,
+  type ArchiveVerification,
+  verifyArchive,
+  verifyArchiveOnchain,
+} from "./archive.js"
 import { resolveFxhashHostedProject, resolveFxhashHostedTokenUrl } from "./fxhash-resolver.js"
 import { writeMarketIndex } from "./market-index.js"
 import { createProgressReporter } from "./progress.js"
 import { writeProjectIndex } from "./project-index.js"
+import { describeGaps, hasUnexpectedGaps, safeText } from "./report.js"
 import { writeTokenIndex } from "./token-index.js"
 import { parseFxhashTokenUrl, parseRef, type ChainId } from "@whitehash/chain-reader"
 import { chainLabel, resolveChainId } from "@whitehash/core"
@@ -11,18 +20,20 @@ import { realpathSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
 const HELP = `whitehash archive
-Create portable indexes and preserve wallet collections from public chain data.
+Create portable indexes and preserve collections from public chain data.
 
 Start here
   whitehash-archive "https://www.fxhash.xyz/gentk/KT1…-16333"
   whitehash-archive "https://fxhash.xyz/iteration/project-slug-42" --resolver fxhash
   whitehash-archive project v2:13944
+  whitehash-archive project v2:13944 --offline
   whitehash-archive token KT1KEa8z6vWXDJrVqtMrAeDVzsvxat3kHaCE 16333
   whitehash-archive wallet tz1…
 
 Commands
   save                Archive one token URL or ref; add --json for a portable index
-  project             Write one JSON index containing a project and its iterations
+  project             Write one JSON index containing a project and its iterations;
+                      add --offline to download all of them into an offline gallery
   token               Write one JSON index containing a token
   market              Backfill a project's market history into JSON + SQLite artifacts
   wallet              Download owned artwork into an offline gallery
@@ -60,26 +71,37 @@ Options
                       add fallbacks in order
   --resolver fxhash   Resolve a slug-only iteration through fxhash's hosted service`
 
-const PROJECT_HELP = `Index one fxhash project
+const PROJECT_HELP = `Index one fxhash project, or download all of its artwork
 
 Usage
   whitehash-archive project <project-id> [options]
+  whitehash-archive project <project-id> --offline [--out <folder>] [--limit <n>]
 
 Examples
   whitehash-archive project v2:13944
   whitehash-archive project base:0x50c04A6B066d659Fe2F66F6388Cf8dD394036632
   whitehash-archive project ethereum:0x76e27D6C7B8324fD42Fe21D63DA5195551dc1cc4
+  whitehash-archive project v2:13944 --offline
 
-Common options
+Offline gallery
+  --offline           Download every iteration instead of writing a JSON index.
+                      Iterations share one copy of the generator code
+  --out <folder>      Output folder (default: whitehash-project-<id>)
+  --limit <n>         Download only the first n iterations
+
+Run an --offline command again to continue after an interruption or to retry what
+failed. Artworks that are already saved are checked and kept.
+
+JSON index options
   --out <file>        Output JSON file (default: project-index-<id>.json)
   --direct            Discover EVM token IDs directly from the contract
+  --page-size <n>     Tune indexer page size
+  --source <mode>     indexer (default) or rpc; --direct is the rpc shortcut
+
+Common options
   --gateway <url>     Use this IPFS gateway instead of the defaults; repeat to
                       add fallbacks in order
   --chain <chain>     Required only for an unprefixed EVM address
-
-Advanced options
-  --page-size <n>     Tune indexer page size
-  --source <mode>     indexer (default) or rpc; --direct is the rpc shortcut
 
 Tezos IDs such as v2:13944 imply Tezos mainnet. For EVM, prefix the address
 with base: or ethereum:, or pass --chain explicitly.`
@@ -151,7 +173,11 @@ Options
   --out <folder>       Output folder (default: whitehash-archive)
   --limit <n>          Archive only the first n discovered tokens
   --gateway <url>      Use this IPFS gateway instead of the defaults; repeat to
-                       add fallbacks in order`
+                       add fallbacks in order
+
+Artworks that cannot be saved are skipped and listed at the end with the reason.
+Run the same command again to continue after an interruption or to retry what
+failed. Artworks that are already saved are checked and kept.`
 
 const VERIFY_HELP = `Verify an offline archive
 
@@ -160,7 +186,8 @@ Usage
   whitehash-archive verify <archive-folder> --onchain [--gateway <url>]
 
 Without flags, verify checks local hashes, files, references, and path safety
-without network access. --onchain first runs that unchanged offline verification,
+without network access. An archive that lacks some of its artworks is reported as
+incomplete, and the command then exits with an error. --onchain first runs that unchanged offline verification,
 then reads each exact recorded chain, contract, and token ID through Whitehash's
 configured public infrastructure and compares current normalized references with
 the archive snapshot.
@@ -200,6 +227,14 @@ interface IndexProjectCommand {
   outFile: string
   pageSize?: number
   source: "indexer" | "rpc"
+}
+
+interface ArchiveProjectCommand {
+  kind: "archive-project"
+  project: string
+  chain?: ChainId
+  outDir: string
+  limit?: number
 }
 
 interface IndexTokenCommand {
@@ -254,14 +289,54 @@ interface VerifyCommand {
 
 type VerificationResult = Awaited<ReturnType<typeof verifyArchiveOnchain>>
 
-export function formatOfflineResult(result: { tokens: number; files: number }): string {
-  const tokenWord = result.tokens === 1 ? "token" : "tokens"
-  const fileWord = result.files === 1 ? "file" : "files"
+const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? "" : "s"}`
+
+export function formatOfflineResult(result: ArchiveVerification): string {
+  const checked = `  ${count(result.tokens, "token")} · ${count(result.files, "file")} checked`
+  if (!result.incomplete) {
+    return [
+      "✓ Archive is intact",
+      checked,
+      "  Local hashes, files, references, and paths all passed.",
+    ].join("\n")
+  }
   return [
-    "✓ Archive is intact",
-    `  ${result.tokens} ${tokenWord} · ${result.files} ${fileWord} checked`,
-    "  Local hashes, files, references, and paths all passed.",
+    "! Archive is incomplete",
+    `${checked}. Those are intact, but this is missing:`,
+    ...describeGaps(result.incomplete),
   ].join("\n")
+}
+
+/** The closing lines of a wallet or project run. */
+export function formatArchiveResult(manifest: ArchiveManifest, outDir: string): string {
+  const { incomplete, project, tokens } = manifest
+  const noun = project ? "iteration" : "token"
+  const lines = [`Archived ${count(tokens.length, noun)} to ${outDir}`]
+  const previews = tokens.filter(token => token.missingPreviews).length
+  if (previews > 0) {
+    lines.push(
+      `${count(previews, "artwork")} saved without all preview images, which did not load.`,
+    )
+  }
+  if (incomplete) {
+    lines.push("", "! The archive is incomplete:", ...describeGaps(incomplete))
+  }
+  if (previews > 0 || hasUnexpectedGaps(incomplete)) {
+    lines.push("", "Run the same command again to retry. Artworks that are already saved are kept.")
+  }
+  return lines.join("\n")
+}
+
+/**
+ * Artworks without any recoverable code are normal in real collections, so only
+ * the other gaps make a run fail. A project is asked for as a whole.
+ */
+function runFailed({ incomplete, project }: ArchiveManifest): boolean {
+  if (!incomplete) return false
+  return (
+    incomplete.skipped.some(token => token.kind !== "unavailable") ||
+    (project !== undefined && incomplete.warnings.length > 0)
+  )
 }
 
 export function formatOnchainResult(result: VerificationResult): string {
@@ -309,6 +384,7 @@ export function formatOnchainResult(result: VerificationResult): string {
 type Command =
   | ArchiveCommand
   | IndexProjectCommand
+  | ArchiveProjectCommand
   | IndexTokenCommand
   | MarketIndexCommand
   | SaveTokenCommand
@@ -396,6 +472,12 @@ function isProjectSlug(value: string): boolean {
     }
   }
   return /^[a-z0-9()][a-z0-9()._-]*$/i.test(value)
+}
+
+function projectArchiveOutput(project: string): string {
+  return projectOutput(project)
+    .replace(/^project-index-/, "whitehash-project-")
+    .replace(/\.json$/, "")
 }
 
 function marketOutput(project: string): string {
@@ -621,7 +703,8 @@ async function runSaveToken(command: SaveTokenCommand & { gateways?: string[] })
     gateways: command.gateways,
     onProgress: message => console.log(message),
   })
-  console.log(`Archived ${manifest.tokens.length} token to ${command.out}`)
+  console.log(formatArchiveResult(manifest, command.out))
+  if (manifest.incomplete) process.exitCode = 1
   console.log(
     `Next: open ${command.out}/index.html or run whitehash-archive verify ${command.out}.`,
   )
@@ -707,14 +790,18 @@ function parseCommand(args: string[]): Command {
     let chain: ChainId | undefined
     let outFile: string | undefined
     let pageSize: number | undefined
-    let source: "indexer" | "rpc" = "indexer"
+    let source: "indexer" | "rpc" | undefined
+    let offline = false
+    let limit: number | undefined
     for (let index = 1; index < projectArgs.length; index += 1) {
       const arg = projectArgs[index]!
       if (arg === "--out") {
         const value = projectArgs[++index]
-        if (!value) usage("Expected a filename after --out.")
+        if (!value) usage("Expected a path after --out.")
         outFile = value
-      } else if (arg === "--chain") chain = chainId(projectArgs[++index])
+      } else if (arg === "--offline") offline = true
+      else if (arg === "--limit") limit = positiveInteger(projectArgs[++index])
+      else if (arg === "--chain") chain = chainId(projectArgs[++index])
       else if (arg === "--page-size") pageSize = positiveInteger(projectArgs[++index])
       else if (arg === "--direct") source = "rpc"
       else if (arg === "--source") {
@@ -726,13 +813,26 @@ function parseCommand(args: string[]): Command {
       } else usage(`Unknown project option "${arg}".`)
     }
     const { project, chain: resolvedChain } = projectInput(rawProject, chain)
+    if (offline) {
+      if (source || pageSize) {
+        usage("--direct, --source, and --page-size only apply to the JSON index, not to --offline.")
+      }
+      return {
+        kind: "archive-project",
+        project,
+        chain: resolvedChain,
+        outDir: outFile ?? projectArchiveOutput(project),
+        limit,
+      }
+    }
+    if (limit) usage("--limit only applies to a project together with --offline.")
     return {
       kind: "index-project",
       project,
       chain: resolvedChain,
       outFile: outFile ?? projectOutput(project),
       pageSize,
-      source,
+      source: source ?? "indexer",
     }
   }
 
@@ -918,11 +1018,27 @@ export async function main(args: string[]): Promise<void> {
     if (command.onchain) {
       const result = await verifyArchiveOnchain(command.root, { gateways: command.gateways })
       console.log(formatOnchainResult(result))
-      if (result.status !== "match") process.exitCode = 1
+      if (result.status !== "match" || hasUnexpectedGaps(result.offline.incomplete)) {
+        process.exitCode = 1
+      }
       return
     }
     const result = await verifyArchive(command.root)
     console.log(formatOfflineResult(result))
+    if (hasUnexpectedGaps(result.incomplete)) process.exitCode = 1
+    return
+  }
+  if (command.kind === "archive-project") {
+    console.log(
+      `Archiving project ${command.project}${command.chain ? ` on ${command.chain}` : ""}`,
+    )
+    const manifest = await archiveProject({
+      ...command,
+      onProgress: message => console.log(message),
+    })
+    console.log(formatArchiveResult(manifest, command.outDir))
+    if (runFailed(manifest)) process.exitCode = 1
+    console.log(`Next: open ${command.outDir}/index.html.`)
     return
   }
   if (command.kind === "index-project") {
@@ -1031,14 +1147,15 @@ export async function main(args: string[]): Promise<void> {
     ...command,
     onProgress: message => console.log(message),
   })
-  console.log(`Archived ${manifest.tokens.length} tokens to ${command.outDir}`)
+  console.log(formatArchiveResult(manifest, command.outDir))
+  if (runFailed(manifest)) process.exitCode = 1
 }
 
 const invokedPath = process.argv[1] ? realpathSync(process.argv[1]) : undefined
 
 if (invokedPath && import.meta.url === pathToFileURL(invokedPath).href) {
   void main(process.argv.slice(2)).catch(error => {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = safeText(error instanceof Error ? error.message : String(error))
     if (error instanceof UsageError) {
       console.error(`Error: ${message}\n\nRun "whitehash-archive --help" to see examples.`)
     } else {
@@ -1053,7 +1170,12 @@ if (invokedPath && import.meta.url === pathToFileURL(invokedPath).href) {
 }
 
 export type {
+  ArchiveGaps,
+  ArchiveManifest,
+  ArchiveProjectOptions,
   ArchiveTokenOptions,
+  ArchiveVerification,
+  SkippedToken,
   OnchainArchiveVerification,
   OnchainFieldCheck,
   OnchainTokenReader,
@@ -1062,6 +1184,7 @@ export type {
   VerifyArchiveOnchainOptions,
 } from "./archive.js"
 export {
+  archiveProject,
   archiveToken,
   archiveWallets,
   verifyArchive,

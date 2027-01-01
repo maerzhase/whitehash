@@ -29,6 +29,8 @@ export interface RecoveredEvmToken {
    */
   artifactUri: string | null
   generatorUri: string | null
+  /** The contract names where to find the code, but that could not be read. */
+  generatorUnread?: true
 }
 
 /** Read the onchfs root out of an SSTORE2 contract: a STOP byte, then 32 bytes. */

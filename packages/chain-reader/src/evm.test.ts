@@ -22,30 +22,49 @@ describe("isEvmAddress", () => {
 })
 
 describe("discoverEvmProjectTokenRefsViaRpc", () => {
-  it("enumerates a probed sequential FxGenArt721 supply without scanning logs", async () => {
-    const contract = "0x50c04A6B066d659Fe2F66F6388Cf8dD394036632"
-    const readContract = vi.fn(
-      async ({ functionName, args }: { functionName: string; args?: readonly bigint[] }) => {
-        if (functionName === "totalSupply") return 3n
-        const tokenId = args?.[0]
-        if (tokenId && tokenId >= 1n && tokenId <= 3n) return contract
-        throw new Error("missing")
-      },
-    )
-    const client = {
+  const contract = "0x50c04A6B066d659Fe2F66F6388Cf8dD394036632"
+
+  /** A collection where only the given ids exist. */
+  function collection(ids: number[], supply = ids.length): PublicClient {
+    const exists = (id: bigint | undefined) => id !== undefined && ids.includes(Number(id))
+    return {
       getBlockNumber: vi.fn().mockResolvedValue(20_000_000n),
-      readContract,
+      readContract: vi.fn(
+        async ({ functionName, args }: { functionName: string; args?: readonly bigint[] }) => {
+          if (functionName === "totalSupply") return BigInt(supply)
+          if (exists(args?.[0])) return contract
+          throw new Error("missing")
+        },
+      ),
+      multicall: vi.fn(async ({ contracts }: { contracts: { args: readonly bigint[] }[] }) =>
+        contracts.map(({ args }) =>
+          exists(args[0])
+            ? { status: "success", result: contract }
+            : { status: "failure", error: new Error("execution reverted") },
+        ),
+      ),
     } as unknown as PublicClient
+  }
 
-    const result = await discoverEvmProjectTokenRefsViaRpc(
-      "eip155:8453",
-      contract,
-      { resolver: defaultResolverConfig() },
-      client,
-    )
-
+  const discover = async (client: PublicClient) => {
+    const config = { resolver: defaultResolverConfig() }
+    const result = await discoverEvmProjectTokenRefsViaRpc("eip155:8453", contract, config, client)
     expect(result.strategy).toBe("sequential-supply")
-    expect(result.tokens.map(token => token.tokenId)).toEqual(["1", "2", "3"])
+    return result.tokens.map(token => token.tokenId)
+  }
+
+  it("enumerates a sequential supply without scanning logs", async () => {
+    await expect(discover(collection([1, 2, 3]))).resolves.toEqual(["1", "2", "3"])
+    await expect(discover(collection([0, 1, 2]))).resolves.toEqual(["0", "1", "2"])
+  })
+
+  it("finds the tokens that burned ids pushed past the supply", async () => {
+    const ids = [1, 3, ...Array.from({ length: 600 }, (_, index) => index + 5)]
+    await expect(discover(collection(ids))).resolves.toEqual(ids.map(String))
+  })
+
+  it("accepts a token that was minted after the supply was read", async () => {
+    await expect(discover(collection([1, 2, 3], 2))).resolves.toEqual(["1", "2", "3"])
   })
 
   it("finds deployment and orders token ids by mint log", async () => {

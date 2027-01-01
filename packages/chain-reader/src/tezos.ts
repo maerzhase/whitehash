@@ -3,13 +3,15 @@
  * TzKT indexes TZIP-21 metadata inline, so a single balances query returns
  * holdings with metadata attached.
  */
-import { normalizeMetadata } from "./metadata.js"
+import { isAssigned, normalizeMetadata } from "./metadata.js"
 import { TEZOS_NETWORKS } from "./networks.js"
 import type { ChainId, ChainReaderConfig, ProgressCallback, WhitehashToken } from "./types.js"
 
 type TezosChain = Extract<ChainId, `tezos:${string}`>
 
 const PAGE_LIMIT = 200
+/** A gateway that accepts a request but never answers must not stop a read. */
+const METADATA_TIMEOUT_MS = 30_000
 
 interface TzktBalance {
   account?: { address?: string }
@@ -27,19 +29,22 @@ export function isTezosAddress(address: string): boolean {
 
 export async function tzktFetch<T>(url: string, fetchImpl: typeof fetch = fetch): Promise<T> {
   let lastError: unknown
+  let rejected: Error | undefined
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const res = await fetchImpl(url)
       if (res.status === 429 || res.status >= 500) {
         lastError = new Error(`TzKT HTTP ${res.status}`)
       } else if (!res.ok) {
-        throw new Error(`TzKT HTTP ${res.status} for ${url}`)
+        rejected = new Error(`TzKT HTTP ${res.status} for ${url}`)
       } else {
         return (await res.json()) as T
       }
     } catch (err) {
       lastError = err
     }
+    // Asking again does not change any other client error.
+    if (rejected) throw rejected
     await sleep(300 * 2 ** attempt)
   }
   throw new Error(`TzKT request failed after retries: ${url} (${String(lastError)})`)
@@ -77,7 +82,7 @@ export function hexToUtf8(hex: string): string {
  * metadata URI from the `token_metadata` big map, then fetch the JSON via the
  * resolver. Returns null if unavailable.
  */
-async function fetchMetadataViaBigMap(
+export async function fetchMetadataViaBigMap(
   chain: TezosChain,
   config: ChainReaderConfig,
   contract: string,
@@ -91,11 +96,30 @@ async function fetchMetadataViaBigMap(
     if (!encoded) return null
     const uri = hexToUtf8(encoded)
     const { fetchWithGatewayFallback } = await import("@whitehash/resolve")
-    const res = await fetchWithGatewayFallback(uri, config.resolver, { fetchImpl })
+    const res = await fetchWithGatewayFallback(uri, config.resolver, {
+      fetchImpl,
+      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+    })
     return (await res.json()) as Record<string, unknown>
   } catch {
     return null
   }
+}
+
+/**
+ * TzKT's copy of a token's metadata, or the document the contract points at now
+ * when TzKT has none or still has the placeholder from before the reveal.
+ */
+export async function currentTezosMetadata(
+  chain: TezosChain,
+  config: ChainReaderConfig,
+  token: { contract: string; tokenId: string; metadata: Record<string, unknown> | null },
+  fetchImpl: typeof fetch = fetch,
+): Promise<Record<string, unknown> | null> {
+  const { contract, tokenId, metadata } = token
+  if (metadata && isAssigned(metadata)) return metadata
+  const current = await fetchMetadataViaBigMap(chain, config, contract, tokenId, fetchImpl)
+  return current ?? metadata
 }
 
 export async function getTezosWalletTokens(
@@ -128,13 +152,13 @@ export async function getTezosWalletTokens(
       const tokenId = bal.token?.tokenId
       if (!contract || tokenId === undefined) continue
 
-      // A 133-token mainnet audit had inline
-      // metadata on 133/133 balances. Keep the big-map path as a correctness
-      // fallback for index lag, but avoid its extra request in the normal case.
-      let rawMeta: Record<string, unknown> | null = bal.token?.metadata ?? null
-      if (!rawMeta) {
-        rawMeta = await fetchMetadataViaBigMap(chain, config, contract, tokenId, fetchImpl)
-      }
+      // TzKT carries nearly all metadata inline, so the extra request is rare.
+      const rawMeta = await currentTezosMetadata(
+        chain,
+        config,
+        { contract, tokenId, metadata: bal.token?.metadata ?? null },
+        fetchImpl,
+      )
 
       const norm = normalizeMetadata(rawMeta ?? {})
       tokens.push({

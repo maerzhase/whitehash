@@ -37,6 +37,10 @@ For a slug-only iteration link, add `--resolver fxhash`. That optional convenien
 contacts fxhash's hosted service only to recover the on-chain identity, then creates
 the same verified offline archive.
 
+To keep a whole project or wallet, use `project <id> --offline` or `wallet <address>`.
+Artworks that cannot be saved are skipped and listed, and running the command again
+continues where it stopped.
+
 ### Render and integrate online
 
 The [quickstart](./apps/docs/QUICKSTART.md) gets one artwork on screen in three steps: install two
@@ -88,7 +92,7 @@ browser-persistent caching. Configure only what you want to change.
 | App | Purpose |
 | --- | --- |
 | [`apps/docs`](./apps/docs) | Statically exported Next.js API docs plus live wallet/project/artwork showcases |
-| [`apps/archive-cli`](./apps/archive-cli) | Paste-first single-token archives and JSON indexes, plus project indexing, market history backfill, and wallet preservation with CAR verification |
+| [`apps/archive-cli`](./apps/archive-cli) | Paste-first single-token archives and JSON indexes, plus project indexing, market history backfill, and resumable wallet and project preservation with CAR verification |
 | [`apps/onchfs-proxy`](./apps/onchfs-proxy) | Optional self-hostable HTTP bridge for `onchfs://` artwork |
 | [`apps/playground`](./apps/playground) | Private Vite development playground; loads and visualizes market index artifacts |
 

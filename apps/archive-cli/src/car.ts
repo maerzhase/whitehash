@@ -7,7 +7,7 @@ export interface ExtractedCar {
   blocks: number
 }
 
-interface Block {
+export interface Block {
   cid: Uint8Array
   codec: number
   bytes: Uint8Array
@@ -69,6 +69,21 @@ function cidBytes(cid: string): Uint8Array {
   throw new Error(`Unsupported CID encoding: ${cid.slice(0, 8)}`)
 }
 
+/** CIDv0 as base58 and CIDv1 as base32, the forms gateways accept in a path. */
+export function cidText(cid: Uint8Array): string {
+  if (cid[0] === 0x12 && cid[1] === 0x20) {
+    const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    let number = BigInt(`0x${blockKey(cid)}`)
+    let output = ""
+    for (; number > 0n; number /= 58n) output = alphabet[Number(number % 58n)] + output
+    return output
+  }
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+  const bits = [...cid].map(byte => byte.toString(2).padStart(8, "0")).join("")
+  const groups = bits.match(/.{1,5}/g) ?? []
+  return `b${groups.map(group => alphabet[Number.parseInt(group.padEnd(5, "0"), 2)]).join("")}`
+}
+
 function cidLengthAndCodec(bytes: Uint8Array): [number, number] {
   if (bytes[0] === 0x12 && bytes[1] === 0x20) return [34, 0x70]
   const [version, afterVersion] = readVarint(bytes, 0)
@@ -79,7 +94,7 @@ function cidLengthAndCodec(bytes: Uint8Array): [number, number] {
   return [afterDigestLength + digestLength, codec]
 }
 
-function key(bytes: Uint8Array): string {
+export function blockKey(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("hex")
 }
 
@@ -100,15 +115,19 @@ function verifyBlock(block: Block): void {
   }
   const expected = block.cid.subarray(afterDigestLength, afterDigestLength + digestLength)
   const actual = createHash("sha256").update(block.bytes).digest()
-  if (!actual.equals(expected)) throw new Error(`CAR block hash mismatch: ${key(block.cid)}`)
+  if (!actual.equals(expected)) throw new Error(`CAR block hash mismatch: ${blockKey(block.cid)}`)
 }
 
-function parseCar(bytes: Uint8Array): Map<string, Block> {
+/** Blocks by hex CID. */
+export type Blocks = Map<string, Block>
+
+/** Read a CAR, checking every block against its CID. */
+export function parseCar(bytes: Uint8Array): Blocks {
   let offset = 0
   const [headerLength, afterHeaderLength] = readVarint(bytes, offset)
   offset = afterHeaderLength + headerLength
   if (offset > bytes.length) throw new Error("Truncated CAR header")
-  const blocks = new Map<string, Block>()
+  const blocks: Blocks = new Map()
   while (offset < bytes.length) {
     const [frameLength, afterFrameLength] = readVarint(bytes, offset)
     offset = afterFrameLength
@@ -118,7 +137,7 @@ function parseCar(bytes: Uint8Array): Map<string, Block> {
     const [length, codec] = cidLengthAndCodec(frame)
     const block: Block = { cid: frame.subarray(0, length), codec, bytes: frame.subarray(length) }
     verifyBlock(block)
-    blocks.set(key(block.cid), block)
+    blocks.set(blockKey(block.cid), block)
     offset = frameEnd
   }
   return blocks
@@ -197,25 +216,52 @@ export function safeFilePath(path: string): string {
   return safe.endsWith("/") ? `${safe}index.html` : safe
 }
 
-/** Write one artwork file, refusing any path that would leave its folder. */
+/** Where an artwork file goes, refusing any path that would leave its folder. */
+export function artifactDestination(directory: string, path: string): string {
+  const root = resolve(directory)
+  const destination = resolve(root, safeFilePath(path))
+  if (!destination.startsWith(root + sep)) throw new Error(`Unsafe archive path: ${path}`)
+  return destination
+}
+
+/** Write one artwork file below its folder. */
 export async function writeArtifactFile(
   directory: string,
   path: string,
   content: Uint8Array,
 ): Promise<void> {
-  const root = resolve(directory)
-  const destination = resolve(root, safeFilePath(path))
-  if (!destination.startsWith(root + sep)) throw new Error(`Unsafe archive path: ${path}`)
+  const destination = artifactDestination(directory, path)
   await mkdir(dirname(destination), { recursive: true })
   await writeFile(destination, content)
 }
 
+/** Check one raw block against its CID. */
+export function rawBlock(cid: string, bytes: Uint8Array): Block {
+  const binary = cidBytes(cid)
+  const block: Block = { cid: binary, codec: cidLengthAndCodec(binary)[1], bytes }
+  verifyBlock(block)
+  return block
+}
+
+/** The CIDs a directory block links to, or null when it is not a plain directory. */
+export function directoryLinks(block: Block): Uint8Array[] | null {
+  if (block.codec !== 0x70) return null
+  const node = parsePbNode(block.bytes)
+  return unixFsData(node.data).type === 1 ? node.links.map(link => link.hash) : null
+}
+
 export function extractCar(car: Uint8Array, rootCid: string): ExtractedCar {
-  const blocks = parseCar(car)
+  return extractBlocks(parseCar(car), rootCid)
+}
+
+/** The blocks do not cover the whole artwork, as after a download that was cut short. */
+export class MissingBlockError extends Error {}
+
+export function extractBlocks(blocks: Blocks, rootCid: string): ExtractedCar {
   const files = new Map<string, Uint8Array>()
   const visit = (cid: Uint8Array, path: string): Uint8Array => {
-    const block = blocks.get(key(cid))
-    if (!block) throw new Error(`CAR is missing linked block ${key(cid)}`)
+    const block = blocks.get(blockKey(cid))
+    if (!block) throw new MissingBlockError(`CAR is missing linked block ${blockKey(cid)}`)
     if (block.codec === 0x55) {
       if (path) files.set(safePath(path), block.bytes)
       return block.bytes

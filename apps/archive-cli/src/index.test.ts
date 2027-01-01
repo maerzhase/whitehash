@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { formatOfflineResult, formatOnchainResult, parseArgs } from "./index.js"
+import {
+  formatArchiveResult,
+  formatOfflineResult,
+  formatOnchainResult,
+  parseArgs,
+} from "./index.js"
 
 const tezosUrl = "https://www.fxhash.xyz/gentk/KT1KEa8z6vWXDJrVqtMrAeDVzsvxat3kHaCE-16333"
 const evmUrl = "https://www.fxhash.xyz/gentk/0x50c04A6B066d659Fe2F66F6388Cf8dD394036632-2953"
@@ -352,5 +357,56 @@ describe("archive verification output", () => {
     expect(output).toContain("Tezos · token 16333")
     expect(output).toContain("This compares the archive with current public provider data.")
     expect(output).not.toContain("unused legacy detail")
+  })
+})
+
+describe("project artwork", () => {
+  it("downloads a project only when asked to", () => {
+    expect(parseArgs(["project", "v2:13944"])).toMatchObject({
+      kind: "index-project",
+      source: "indexer",
+    })
+    expect(parseArgs(["project", "v2:13944", "--offline", "--limit", "3"])).toEqual({
+      kind: "archive-project",
+      project: "v2:13944",
+      chain: "tezos:mainnet",
+      outDir: "whitehash-project-v2-13944",
+      limit: 3,
+    })
+  })
+
+  it("rejects options that would have no effect", () => {
+    expect(() => parseArgs(["project", "v2:1", "--limit", "3"])).toThrow("with --offline")
+    expect(() => parseArgs(["project", "v2:1", "--offline", "--direct"])).toThrow("JSON index")
+  })
+})
+
+describe("incomplete archives", () => {
+  const skipped = Array.from({ length: 7 }, (_, index) => ({
+    chain: "tezos:mainnet",
+    contract: "KT1",
+    tokenId: String(index),
+    name: `Scale\u001b[2J #${index}`,
+    kind: "failed" as const,
+    reason: "its files could not be downloaded",
+  }))
+  const incomplete = { skipped, warnings: ["One chain was not read"] }
+
+  it("are never described as intact", () => {
+    const output = formatOfflineResult({ tokens: 2, files: 9, incomplete })
+    expect(output).toContain("! Archive is incomplete")
+    expect(output).not.toContain("✓")
+    expect(output).toContain("7 artworks: its files could not be downloaded")
+    expect(output).toContain("and 2 more")
+    expect(output).toContain("One chain was not read")
+    expect(output).not.toContain("\u001b")
+  })
+
+  it("say how to continue at the end of a run", () => {
+    const manifest = { format: 1 as const, createdAt: "", addresses: [], tokens: [], incomplete }
+    expect(formatArchiveResult(manifest, "./out")).toContain("Run the same command again")
+    expect(formatArchiveResult({ ...manifest, incomplete: undefined }, "./out")).toBe(
+      "Archived 0 tokens to ./out",
+    )
   })
 })

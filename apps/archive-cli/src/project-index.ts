@@ -4,13 +4,12 @@ import {
   buildProjectIndex,
   createWhitehashClient,
   getEvmProjectTokensViaRpc,
-  parseRef,
   type ChainId,
   type ProjectIndexReader,
   type ProjectIndex,
-  type ProjectRef,
 } from "@whitehash/chain-reader"
 import { DEFAULT_IPFS_GATEWAYS } from "@whitehash/resolve"
+import { readProjectRef } from "./project-ref.js"
 
 export interface WriteProjectIndexOptions {
   project: string
@@ -28,17 +27,7 @@ function stringify(value: unknown): string {
 
 /** Discover every minted iteration and write a portable normalized JSON index. */
 export async function writeProjectIndex(options: WriteProjectIndexOptions): Promise<ProjectIndex> {
-  const serialized = /^(?:whitehash:\/\/)?\/?project\//.test(options.project)
-  const ref: ProjectRef = serialized
-    ? parseRef(options.project, "project")
-    : options.chain
-      ? { type: "project", chain: options.chain, id: options.project }
-      : (() => {
-          throw new Error("A chain is required when the project ID is not a serialized ref")
-        })()
-  if (options.chain && ref.chain !== options.chain) {
-    throw new Error(`Project ref uses ${ref.chain}, but --chain selected ${options.chain}`)
-  }
+  const ref = readProjectRef(options.project, options.chain)
   const client = createWhitehashClient({
     resolver: {
       ipfsGateways: options.gateways ?? [...DEFAULT_IPFS_GATEWAYS],

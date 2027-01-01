@@ -348,5 +348,6 @@ async function recoverUnavailableTokens(
     token.generatorUri = state.generatorUri ?? token.generatorUri
     token.assigned = true
     token.recoveredFrom = "contract"
+    if (state.generatorUnread && !token.generatorUri) token.generatorUnread = true
   })
 }

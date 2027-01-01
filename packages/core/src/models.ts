@@ -39,6 +39,12 @@ export interface WhitehashToken {
    * description, and attributes cannot be recovered this way.
    */
   recoveredFrom?: "contract"
+  /**
+   * Set on a recovered token when the contract names a document that locates the
+   * generator code, but it could not be read. Unlike a contract that names none,
+   * this can be temporary.
+   */
+  generatorUnread?: true
 }
 
 /** Common shape returned by onchfs-js resolvers. */

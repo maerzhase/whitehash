@@ -29,6 +29,25 @@ describe("getToken", () => {
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
 
+  it("reads the revealed metadata when TzKT still has the placeholder", async () => {
+    const uri = Buffer.from("ipfs://QmRevealed").toString("hex")
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes("/bigmaps/token_metadata/keys/16")) {
+        return Response.json({ value: { token_info: { "": uri } } })
+      }
+      if (String(url).includes("QmRevealed")) {
+        return Response.json({ name: "Example #16", iterationHash: "oo16" })
+      }
+      return Response.json([{ metadata: { name: "[WAITING TO BE SIGNED]" } }])
+    })
+    vi.stubGlobal("fetch", fetchImpl)
+    const token = await getToken(
+      { type: "token", chain: "tezos:mainnet", contract: "KT1Example", tokenId: "16" },
+      { resolver: defaultResolverConfig() },
+    )
+    expect(token).toMatchObject({ name: "Example #16", iterationHash: "oo16", assigned: true })
+  })
+
   it("recovers issuer project candidates from gentk token_data", async () => {
     const token = {
       chain: "tezos:mainnet" as const,

@@ -27,6 +27,7 @@ import {
   readOwnedTokens,
   withKnownCollections,
 } from "./ownership.js"
+import { type MulticallResult, throwIfNotAnswered } from "./multicall.js"
 import type {
   ChainId,
   ChainReaderConfig,
@@ -194,12 +195,50 @@ async function findContractDeploymentBlock(
   return low
 }
 
+/** How far past the supply to look for tokens that burned ids pushed up. */
+const MAX_IDS_PAST_SUPPLY = 20_000
+
+/**
+ * The ids from `start` on that exist, until `count` are found. Ids are handed
+ * out in order and never reused, so a burn leaves a gap and lowers the supply,
+ * which puts the newest ids above it. Null when not all of them turn up.
+ */
+async function findExistingIds(
+  client: PublicClient,
+  chain: EvmChain,
+  address: Address,
+  start: number,
+  count: number,
+): Promise<number[] | null> {
+  const found: number[] = []
+  const end = start + count + MAX_IDS_PAST_SUPPLY
+  for (let from = start; from < end && found.length < count; from += MULTICALL_BATCH) {
+    const results: readonly MulticallResult[] = await client.multicall({
+      allowFailure: true,
+      batchSize: 0,
+      multicallAddress: EVM_NETWORKS[chain].multicall3,
+      contracts: Array.from({ length: MULTICALL_BATCH }, (_, index) => ({
+        address,
+        abi: genArtAbi,
+        functionName: "ownerOf" as const,
+        args: [BigInt(from + index)] as const,
+      })),
+    })
+    throwIfNotAnswered(results)
+    results.forEach((result, index) => {
+      if (result.status === "success") found.push(from + index)
+    })
+  }
+  // A token can be minted in the meantime, which makes it one more.
+  return found.length >= count ? found : null
+}
+
 /**
  * Discover a collection's canonical token identities using only JSON-RPC.
  *
- * FxGenArt721 is not ERC721Enumerable, but deployed fxhash collections expose
- * a monotonic totalSupply. We probe the zero/one-based boundary and enumerate
- * that verified range. Non-sequential contracts fall back to canonical ERC-721
+ * FxGenArt721 is not ERC721Enumerable, but deployed fxhash collections number
+ * their tokens in order. We probe the zero/one-based boundary and check which
+ * ids exist, so burned tokens are left out and the ones after them are not. Non-sequential contracts fall back to canonical ERC-721
  * mint logs; a bytecode binary search bounds that historical scan.
  */
 export async function discoverEvmProjectTokenRefsViaRpc(
@@ -220,9 +259,9 @@ export async function discoverEvmProjectTokenRefsViaRpc(
   const head =
     config.evm?.maxBlock !== undefined ? BigInt(config.evm.maxBlock) : await client.getBlockNumber()
 
-  // FxGenArt721 deployments use a monotonic one-based token counter. Probe
-  // both possible ERC-721 starts instead of assuming that convention. This
-  // turns discovery into a handful of reads plus batched tokenURI calls.
+  // FxGenArt721 deployments use a one-based token counter. Probe both possible
+  // ERC-721 starts instead of assuming that convention. This turns discovery
+  // into a handful of reads plus batched tokenURI calls.
   try {
     const supply = await client.readContract({
       address,
@@ -239,32 +278,16 @@ export async function discoverEvmProjectTokenRefsViaRpc(
           scannedToBlock: Number(head),
         }
       }
-      const exists = async (tokenId: number): Promise<boolean> => {
-        try {
-          await client.readContract({
-            address,
-            abi: genArtAbi,
-            functionName: "ownerOf",
-            args: [BigInt(tokenId)],
-          })
-          return true
-        } catch {
-          return false
-        }
-      }
-      const [zeroExists, oneExists, supplyExists] = await Promise.all([
-        exists(0),
-        exists(1),
-        exists(count),
-      ])
-      const start =
-        zeroExists && !supplyExists ? 0 : !zeroExists && oneExists && supplyExists ? 1 : null
-      if (start !== null) {
+      const zeroExists = await client
+        .readContract({ address, abi: genArtAbi, functionName: "ownerOf", args: [0n] })
+        .then(
+          () => true,
+          () => false,
+        )
+      const ids = await findExistingIds(client, chain, address, zeroExists ? 0 : 1, count)
+      if (ids) {
         return {
-          tokens: Array.from({ length: count }, (_, index) => ({
-            contract: address,
-            tokenId: String(start + index),
-          })),
+          tokens: ids.map(id => ({ contract: address, tokenId: String(id) })),
           strategy: "sequential-supply",
           deploymentBlock: null,
           scannedToBlock: Number(head),
@@ -322,12 +345,22 @@ export async function getEvmProjectTokensViaRpc(
   config: ChainReaderConfig,
   onProgress?: ProgressCallback,
 ): Promise<WhitehashToken[]> {
+  return (await readEvmProjectTokens(chain, contract, config, onProgress)).tokens
+}
+
+/** As `getEvmProjectTokensViaRpc`, and names the tokens that exist but could not be read. */
+export async function readEvmProjectTokens(
+  chain: EvmChain,
+  contract: string,
+  config: ChainReaderConfig,
+  onProgress?: ProgressCallback,
+): Promise<{ tokens: WhitehashToken[]; unread: { contract: string; tokenId: string }[] }> {
   onProgress?.({ chain, phase: "discover", message: "Discovering token identities from contract" })
   const discovered = await discoverEvmProjectTokenRefsViaRpc(chain, contract, config)
   onProgress?.({
     chain,
     phase: "metadata",
-    message: `Discovered ${discovered.tokens.length} mint event(s); fetching metadata`,
+    message: `Found ${discovered.tokens.length} token(s); fetching metadata`,
     found: discovered.tokens.length,
   })
   const { buildEvmTokensRefreshingStale } = await import("./blockscout.js")
@@ -339,7 +372,10 @@ export async function getEvmProjectTokensViaRpc(
   )
   const existing = tokens.filter(token => token.metadataUri !== null)
   onProgress?.({ chain, phase: "done", message: "Done", found: existing.length })
-  return existing
+  const unread = tokens
+    .filter(token => token.metadataUri === null)
+    .map(({ contract, tokenId }) => ({ contract, tokenId }))
+  return { tokens: existing, unread }
 }
 
 /**

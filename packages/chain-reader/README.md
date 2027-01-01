@@ -122,6 +122,20 @@ iterations are matched by fxhash's universal "{project name} #{n}" naming conven
 EVM projects are the factory's `ProjectCreated` history; iterations via Blockscout token
 instances.
 
+Listings are paged for browsing and can miss a few iterations. To get all of them, along
+with the ones that exist but could not be read, ask the contracts:
+
+```ts
+import { readProjectTokens } from "@whitehash/chain-reader"
+
+const { tokens, unread, minted } = await readProjectTokens(
+  { chain: "tezos:mainnet", id: "v2:13944" },
+  config,
+)
+```
+
+It works from Node on every chain, without Blockscout.
+
 ## Portable project indexes
 
 Collapse every discovery page into a versioned, JSON-ready index:
@@ -148,7 +162,7 @@ and GIF timing fields.
 object: access `index.project` and `index.iterations` directly.
 
 For fxhash EVM collections, `discoverEvmProjectTokenRefsViaRpc()` probes the deployed
-contract's supply and token-ID boundaries and enumerates the verified range directly.
+contract's supply and lists the token IDs that exist, leaving out burned ones.
 Non-sequential contracts fall back to mint-event discovery.
 
 ## Portable token indexes

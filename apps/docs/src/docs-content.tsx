@@ -972,6 +972,9 @@ const GUIDES: Record<
     code: `# Build a website index
 npx @whitehash/archive project v2:13944
 
+# Download all of its artwork instead
+npx @whitehash/archive project v2:13944 --offline
+
 # Preserve one token offline
 npx @whitehash/archive \\
   "https://www.fxhash.xyz/gentk/KT1KEa8z6vWXDJrVqtMrAeDVzsvxat3kHaCE-16333"`,
@@ -1587,7 +1590,8 @@ const wallet = useWalletTokens(address, { client })`}
                 [
                   "Keep artwork available offline",
                   <>
-                    An identity-bearing token URL or <code>wallet</code>
+                    An identity-bearing token URL, <code>wallet</code>, or{" "}
+                    <code>project --offline</code>
                   </>,
                   "A self-contained archive with artwork assets, previews, integrity data, and offline replay support",
                 ],
@@ -1964,8 +1968,8 @@ npx @whitehash/archive verify ./whitehash-token-16333`}
           </Callout>
           <div className="docs-prose mt-5">
             <p>
-              For collection-scale preservation, the existing wallet command uses the same archive
-              writer and format:
+              To keep everything in a wallet or a whole project, use the same archive format at
+              collection scale. Iterations of a project share one copy of the generator code:
             </p>
           </div>
           <CodeBlock
@@ -1975,8 +1979,21 @@ npx @whitehash/archive verify ./whitehash-token-16333`}
   --chains tezos \\
   --out ./whitehash-archive
 
-npx @whitehash/archive verify ./whitehash-archive`}
+npx @whitehash/archive project v2:13944 \\
+  --offline \\
+  --out ./monogrid
+
+npx @whitehash/archive verify ./monogrid`}
           />
+          <div className="docs-prose mt-5">
+            <p>
+              Some artworks in real collections can no longer be recovered. They are skipped, and
+              the run ends with a list of what is missing and why. The manifest and the gallery
+              record it too, and <code>verify</code> calls such an archive incomplete and exits with
+              an error. Run the same command again to continue after an interruption or to retry
+              what failed: saved artworks are checked and kept, and damaged ones are replaced.
+            </p>
+          </div>
         </DocsSection>
       </>
     )
