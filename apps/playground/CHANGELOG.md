@@ -1,5 +1,16 @@
 # @whitehash/playground
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [774e73a]
+- Updated dependencies [77fc02f]
+  - @whitehash/core@0.0.5
+  - @whitehash/market@0.0.6
+  - @whitehash/react@0.0.10
+  - @whitehash/ui@0.0.11
+
 ## 0.0.6
 
 ### Patch Changes

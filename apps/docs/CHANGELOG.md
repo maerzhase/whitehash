@@ -1,5 +1,20 @@
 # @whitehash/docs
 
+## 0.0.11
+
+### Patch Changes
+
+- Updated dependencies [2bed55e]
+- Updated dependencies [774e73a]
+- Updated dependencies [77fc02f]
+  - @whitehash/runtime@0.0.5
+  - @whitehash/onchfs-sw@0.0.5
+  - @whitehash/resolve@0.0.6
+  - @whitehash/chain-reader@0.0.9
+  - @whitehash/market@0.0.6
+  - @whitehash/react@0.0.10
+  - @whitehash/ui@0.0.11
+
 ## 0.0.10
 
 ### Patch Changes

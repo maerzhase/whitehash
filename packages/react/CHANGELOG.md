@@ -1,5 +1,19 @@
 # @whitehash/react
 
+## 0.0.10
+
+### Patch Changes
+
+- 77fc02f: Update runtime dependencies to current releases, and allow Puppeteer 26 for captures. `@whitehash/ui` now uses the renamed stable `@base-ui/react` package.
+
+  `ToggleGroup` keyboard navigation follows the new Base UI: Home and End now jump to the first and last item, and the up and down arrows no longer move focus in its horizontal layout. Left and right arrows work as before.
+
+- Updated dependencies [774e73a]
+- Updated dependencies [77fc02f]
+  - @whitehash/core@0.0.5
+  - @whitehash/chain-reader@0.0.9
+  - @whitehash/market@0.0.6
+
 ## 0.0.9
 
 ### Patch Changes
