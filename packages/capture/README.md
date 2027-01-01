@@ -198,8 +198,14 @@ Always configure `allowlist` for public endpoints. A browser can reach internal 
 and the default container arguments include `--no-sandbox`; do not run untrusted artwork beside
 sensitive workloads. Prefer a separately isolated remote browser for arbitrary user code.
 
-Navigation must return exactly HTTP 200. Redirects may be followed, but their final response must
-be 200. The trigger wait defaults to five minutes and navigation to 200 seconds. Set
+Each `allowlist` entry allows its exact origin. Add a path to narrow it, and end it with `/` to
+allow one folder. The list also applies to redirects and to later navigations of the page, so include
+every address your gateway redirects to. It decides which page is captured, not what the artwork can contact:
+files, frames, popups, and preloads are not limited. Block private addresses in the network the
+browser runs in.
+
+Navigation must return exactly HTTP 200. Allowed redirects are followed, but their final response
+must be 200. The trigger wait defaults to five minutes and navigation to 200 seconds. Set
 `useFallbackCaptureOnTimeout` only when a best-effort image is acceptable.
 
 Canvas readback can fail for a tainted canvas, and WebGL canvases created with

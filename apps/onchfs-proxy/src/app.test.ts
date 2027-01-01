@@ -19,6 +19,63 @@ describe("createApp", () => {
     const body = (await res.json()) as { usage: string }
     expect(body.usage).toContain("networkSlug")
   })
+
+  it("passes on only the artwork headers it needs", async () => {
+    const artwork = createApp({
+      env: {},
+      resolve: async () => ({
+        status: 200,
+        content: new TextEncoder().encode("art"),
+        headers: {
+          "Content-Type": "text/html",
+          "Set-Cookie": "a=1",
+          "Service-Worker-Allowed": "/",
+          Location: "https://elsewhere.example/",
+        },
+      }),
+    })
+    const res = await artwork.request("/eip155-1/abc/")
+    expect(await res.text()).toBe("art")
+    expect(Object.fromEntries(res.headers)).toEqual({
+      "access-control-allow-origin": "*",
+      "cache-control": "public, max-age=31536000, immutable",
+      "content-type": "text/html",
+    })
+  })
+
+  it.each([
+    ["text/javascript; charset=utf-8", "private"],
+    ["application/x-ecmascript", "private"],
+    [null, "private"],
+    ["image/png", "public"],
+  ])("keeps %s in %s caches", async (type, scope) => {
+    const headers: Record<string, string> = type ? { "content-type": type } : {}
+    const artwork = createApp({
+      env: {},
+      resolve: async () => ({ status: 200, content: new Uint8Array([1]), headers }),
+    })
+    const res = await artwork.request("/eip155-1/abc/file")
+    expect(res.headers.get("cache-control")).toBe(`${scope}, max-age=31536000, immutable`)
+    expect(res.headers.get("vary")).toBe(scope === "private" ? "Service-Worker" : null)
+  })
+
+  it("keeps redirects and refuses service worker scripts", async () => {
+    const artwork = createApp({
+      env: {},
+      resolve: async () => ({
+        status: 308,
+        content: new Uint8Array(),
+        headers: { Location: "/abc/index.html" },
+      }),
+    })
+    const redirect = await artwork.request("/eip155-1/abc")
+    expect(redirect.status).toBe(308)
+    expect(redirect.headers.get("location")).toBe("/abc/index.html")
+    const worker = await artwork.request("/eip155-1/abc/sw.js", {
+      headers: { "Service-Worker": "script" },
+    })
+    expect(worker.status).toBe(403)
+  })
 })
 
 describe("rpcsFor", () => {
