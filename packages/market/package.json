@@ -40,12 +40,12 @@
   "dependencies": {
     "@whitehash/chain-reader": "workspace:*",
     "@whitehash/core": "workspace:*",
-    "sql.js": "1.13.0",
-    "viem": "2.45.0"
+    "sql.js": "1.17.0",
+    "viem": "2.58.15"
   },
   "devDependencies": {
-    "@types/sql.js": "^1.4.11",
-    "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "@types/sql.js": "^1.16.1",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }

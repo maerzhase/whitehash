@@ -115,7 +115,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "puppeteer-core": ">=24 <26",
+    "puppeteer-core": ">=24 <27",
     "@sparticuz/chromium-min": ">=138 <150",
     "sharp": ">=0.33 <0.36",
     "gifenc": "^1.0.3",
@@ -136,13 +136,13 @@
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1093.0",
+    "@aws-sdk/client-s3": "3.1197.0",
     "@sparticuz/chromium-min": "149.0.0",
-    "@types/node": "20.19.0",
+    "@types/node": "22.20.8",
     "gifenc": "1.0.3",
-    "puppeteer-core": "25.3.0",
-    "sharp": "0.35.3",
-    "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "puppeteer-core": "26.3.0",
+    "sharp": "0.35.6",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }

@@ -38,12 +38,12 @@
   "dependencies": {
     "@whitehash/core": "workspace:*",
     "@whitehash/resolve": "workspace:*",
-    "viem": "2.45.0"
+    "viem": "2.58.15"
   },
   "devDependencies": {
-    "@types/node": "20.19.0",
-    "tsx": "4.20.6",
-    "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }

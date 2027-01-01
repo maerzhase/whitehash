@@ -1,5 +1,5 @@
-import type { ComponentProps } from "react"
-import { Field as BaseField } from "@base-ui-components/react/field"
+import type { ComponentProps, ForwardRefExoticComponent, RefAttributes } from "react"
+import { Field as BaseField } from "@base-ui/react/field"
 import { cn } from "../lib/cn.js"
 
 /**
@@ -50,6 +50,9 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
   )
 }
 
-const Control = BaseField.Control
+// Base UI types this ref as HTMLElement; keep the input ref consumers rely on.
+const Control = BaseField.Control as ForwardRefExoticComponent<
+  Omit<ComponentProps<typeof BaseField.Control>, "ref"> & RefAttributes<HTMLInputElement>
+>
 
 export const Field = { Root, Label, Description, Control }

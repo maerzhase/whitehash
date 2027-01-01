@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.5/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -13,6 +13,7 @@
       "!.next",
       "!dist",
       "!build",
+      "!**/*.md",
       "!apps/docs/out",
       "!apps/docs/next-env.d.ts",
       "!apps/docs/public/onchfs-sw.js",
@@ -46,7 +47,7 @@
     "rules": {
       "preset": "recommended",
       "nursery": {
-        "useSortedClasses": "off"
+        "useTailwindSortedClasses": "off"
       },
       "security": {
         "noDangerouslySetInnerHtml": "off"
