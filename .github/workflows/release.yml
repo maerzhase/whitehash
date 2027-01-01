@@ -10,6 +10,8 @@ permissions: {}
 concurrency:
   group: changesets-release-${{ github.ref }}
   cancel-in-progress: false
+  # Keep every waiting run, so a later push cannot replace one that publishes.
+  queue: max
 
 jobs:
   version:
@@ -20,6 +22,7 @@ jobs:
       pull-requests: write
     outputs:
       publish: ${{ steps.unpublished.outputs.publish }}
+      release-commit: ${{ steps.release-commit.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,12 +49,51 @@ jobs:
         id: unpublished
         if: steps.changesets.outputs.hasChangesets == 'false'
         run: node .github/scripts/unpublished.mjs >> "$GITHUB_OUTPUT"
+      - name: Find the release pull request's commit
+        id: release-commit
+        if: steps.changesets.outputs.pullRequestNumber != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/changeset-release/$GITHUB_REF_NAME" --jq .object.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  # Checks the commit about to be published, or else the release pull request.
+  test:
+    name: Test
+    needs: version
+    if: needs.version.outputs.publish == 'true' || needs.version.outputs.release-commit != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.version.outputs.release-commit || github.sha }}
+
+  # GitHub holds back pull request checks on pull requests that a workflow opened,
+  # so report the result as the "build" status that main requires.
+  report:
+    name: Report the result on the release pull request
+    needs: [version, test]
+    if: ${{ !cancelled() && needs.version.outputs.release-commit != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.version.outputs.release-commit }}
+          STATE: ${{ needs.test.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent \
+            -f state="$STATE" -f context=build -f target_url="$RUN_URL" \
+            -f description="Checks run by the release workflow"
 
   # npm accepts packages only from this workflow file and this environment, so a
   # change to either name must also be made in each package's npm settings.
   publish:
     name: Publish to npm
-    needs: version
+    needs: [version, test]
     if: needs.version.outputs.publish == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: npm

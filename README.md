@@ -125,6 +125,11 @@ workflow needs no npm token. It depends on settings outside this repository:
   used for a publish within two days, so add it just before a release of that package.
 - A new package has to be published once by hand before npm lets you add that trust.
 
+The release workflow runs the CI checks itself: on the release pull request, where the result
+appears as `build`, and again on the merged commit before it publishes. A failed check stops
+the release. GitHub accepts a result for seven days, so rerun the latest Release run if the
+pull request is older.
+
 The release pull request says that you need to publish yourself. You do not: the separate
 publish job does it after the merge. The private docs and proxy applications are versioned
 but are not published.
