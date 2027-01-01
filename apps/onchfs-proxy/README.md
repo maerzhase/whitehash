@@ -24,7 +24,11 @@ GET /health                          →  { ok: true, networks: [...] }
 ```
 
 Responses are served with permissive CORS and immutable long-lived caching (content is
-content-addressed).
+content-addressed). Scripts are cached by browsers only, not by shared caches.
+
+Only the content type, content encoding, and redirects of an artwork are passed on, and
+service worker scripts are refused. All artworks still share the proxy's origin, so host it on
+a domain of its own that holds no logins, cookies, or other apps.
 
 ## Run locally
 

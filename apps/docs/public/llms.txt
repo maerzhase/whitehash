@@ -32,7 +32,7 @@ The toolkit does not use an fxhash-hosted endpoint as a default or fallback. Pub
 
 Use the framework-free packages for a non-React integration or custom renderer. Use `@whitehash/react` when an application already owns presentation. Use `@whitehash/ui` for the branded, composable end-to-end React experience.
 
-Use `@whitehash/capture` on a trusted server runtime when an application needs to produce preview images rather than display live artwork. The caller owns the final seeded URL and browser isolation. Public capture endpoints must use a URL allowlist.
+Use `@whitehash/capture` on a trusted server runtime when an application needs to produce preview images rather than display live artwork. The caller owns the final seeded URL and browser isolation. Public capture endpoints must use a URL allowlist. Entries match an exact origin plus an optional path prefix, and also apply to redirects. They do not limit files, frames, or popups an artwork opens, so the browser network must block private addresses.
 
 Package publication is intentionally disabled at present; the monorepo uses workspace packages and accumulates Changesets in preparation for a future public release.
 

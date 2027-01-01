@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events"
 import type { Browser, ConsoleMessage, Page } from "puppeteer-core"
 import { describe, expect, it } from "vitest"
+import { assertUrlAllowed } from "./allowlist.js"
 import { capture } from "./capture.js"
 import { CaptureError } from "./errors.js"
 import { CaptureMode, CaptureTriggerMode } from "./types.js"
@@ -22,6 +23,18 @@ class FakePage extends EventEmitter {
     this.binding = callback
   }
   async evaluateOnNewDocument() {}
+  frame = {}
+  session = Object.assign(new EventEmitter(), { send: async () => ({}) })
+  mainFrame() {
+    return this.frame
+  }
+  intercepting = false
+  async setRequestInterception(value: boolean) {
+    this.intercepting = value
+  }
+  async createCDPSession() {
+    return this.session
+  }
   async setViewport(viewport: typeof this.viewport) {
     this.viewport = viewport
   }
@@ -190,6 +203,83 @@ describe("capture", () => {
         browser: fakeBrowser(new FakePage()).browser,
       }),
     ).rejects.toMatchObject({ code: "UNSUPPORTED_URL" })
+  })
+
+  it.each([
+    ["https://art.example", "https://art.example/token", true],
+    ["https://art.example", "https://art.example.evil.test/", false],
+    ["https://art.example", "https://art.example@evil.test/", false],
+    ["https://art.example", "https://user@art.example/", false],
+    ["https://art.example", "http://art.example/", false],
+    ["https://art.example", "https://art.example:8443/", false],
+    ["https://art.example:443/", "https://ART.example/token", true],
+    ["https://art.example/public/", "https://art.example/public/1?seed=a/../b", true],
+    ["https://art.example/public/", "https://art.example/public/../admin", false],
+    ["https://art.example/public/", "https://art.example/public/%2e%2e/admin", false],
+    ["https://art.example/public/", "https://art.example/public/..%2fadmin", false],
+    ["https://art.example/public/", "https://art.example/public/..%5cadmin", false],
+    ["https://art.example/token?id=", "https://art.example/token?id=7", true],
+    ["https://art.example/token?id=", "https://art.example/other?id=7", false],
+    ["https://", "https://art.example/", false],
+  ])("with %s listed, %s is allowed: %s", (entry, url, allowed) => {
+    const check = () => assertUrlAllowed(url, [entry])
+    if (allowed) expect(check).not.toThrow()
+    else expect(check).toThrow("not in the configured allowlist")
+  })
+
+  describe("with an allowlist, after the page loads", () => {
+    const captureWith = (page: FakePage) =>
+      capture({
+        url: "https://art.example/token",
+        allowlist: ["https://art.example/"],
+        settings: { mode: CaptureMode.VIEWPORT, resolution: { x: 256, y: 256 }, delay: 0 },
+        browser: fakeBrowser(page).browser,
+      })
+    const request = (url: string, frame: unknown) => {
+      const outcome: string[] = []
+      return {
+        outcome,
+        isInterceptResolutionHandled: () => false,
+        isNavigationRequest: () => true,
+        frame: () => frame,
+        url: () => url,
+        abort: async () => void outcome.push("abort"),
+        continue: async () => void outcome.push("continue"),
+      }
+    }
+
+    it("blocks a main page navigation and fails the capture", async () => {
+      const page = new FakePage()
+      const leaving = request("https://private.example/", page.frame)
+      const framed = request("https://private.example/", {})
+      page.goto = async () => {
+        page.emit("request", framed)
+        page.emit("request", leaving)
+        return { status: () => 200 }
+      }
+      await expect(captureWith(page)).rejects.toMatchObject({ code: "UNSUPPORTED_URL" })
+      expect(page.intercepting).toBe(true)
+      expect(leaving.outcome).toEqual(["abort"])
+      expect(framed.outcome).toEqual(["continue"])
+    })
+
+    it("rejects a page that was briefly shown without a request", async () => {
+      const show = async (frame: { url: string; parentId?: string }) => {
+        const page = new FakePage()
+        page.screenshot = async () => {
+          page.session.emit("Page.frameNavigated", { frame })
+          page.session.emit("Page.frameNavigated", { frame: { url: "https://art.example/" } })
+          return page.screenshotBytes
+        }
+        return captureWith(page)
+      }
+      const url = "https://private.example/"
+      await expect(show({ url })).rejects.toMatchObject({ code: "UNSUPPORTED_URL" })
+      await expect(show({ url, parentId: "main" })).resolves.toMatchObject({
+        mimeType: "image/png",
+      })
+      await expect(show({ url: "about:blank" })).resolves.toMatchObject({ mimeType: "image/png" })
+    })
   })
 
   it("enforces optional output byte and dimension guards", async () => {

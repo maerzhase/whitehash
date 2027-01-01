@@ -309,11 +309,15 @@ async function fileHashes(root: string): Promise<Record<string, string>> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name)
       if (entry.isDirectory()) await visit(path)
-      else if (entry.isFile() && entry.name !== "integrity.json") {
+      else if (entry.isFile()) {
         const local = relative(root, path).split(sep).join("/")
+        // The record cannot contain its own hash. Artwork files of that name can be recorded.
+        if (local === "integrity.json") continue
         output[local] = createHash("sha256")
           .update(await readFile(path))
           .digest("hex")
+      } else {
+        throw new Error(`Archive contains something other than files and folders: ${path}`)
       }
     }
   }

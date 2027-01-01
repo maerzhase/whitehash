@@ -4,7 +4,12 @@
  * Source: https://github.com/fxhash/fxhash.xyz
  */
 // biome-ignore-all lint/suspicious/noExplicitAny: upstream runtime contracts use dynamic project data
-import { buildParamsObject, deserializeParams, type FxParamsData } from "./params/index.js"
+import {
+  buildParamsObject,
+  deserializeParams,
+  type FxParamsData,
+  ParameterProcessors,
+} from "./params/index.js"
 import {
   cleanup,
   intialization,
@@ -31,12 +36,31 @@ import { addVersionToParamsDefinition } from "./utils.js"
  * that use < v3.3.0 of the @fxhash/project-sdk
  */
 
+function isRecord(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null
+}
+
+/** True for the parameter definitions and values of a working project, or none. */
+function areParams(definitions: unknown, values: unknown): boolean {
+  if (values != null && !isRecord(values)) return false
+  if (definitions == null) return true
+  return (
+    Array.isArray(definitions) &&
+    definitions.every(
+      definition =>
+        isRecord(definition) &&
+        typeof definition.id === "string" &&
+        Object.hasOwn(ParameterProcessors, definition.type),
+    )
+  )
+}
+
 function handleOldSnippetEvents(e: any, runtime: IRuntimeContext) {
   if (!e.data || !e.data.id) return
 
   switch (e.data.id) {
     case "fxhash_getHash":
-      if (e.data.data) {
+      if (e.data.data && typeof e.data.data === "string") {
         runtime.updateState({ hash: e.data.data })
       }
       break
@@ -46,6 +70,7 @@ function handleOldSnippetEvents(e: any, runtime: IRuntimeContext) {
       break
 
     case "fxhash_getParams":
+      if (!areParams(e.data.data?.definitions, e.data.data?.values)) break
       if (e.data.data?.definitions) {
         runtime.update({
           state: { params: e.data.data.values },
@@ -190,15 +215,34 @@ export function createRuntimeController(params: IRuntimeControllerParams): IRunt
   }
 
   function _onMessage(e: MessageEvent) {
+    try {
+      _handleMessage(e)
+    } catch (err) {
+      // Artwork can send anything; a bad message must not stop later ones.
+      console.error(err)
+    }
+  }
+
+  function _handleMessage(e: MessageEvent) {
+    // Any window can post here; only the artwork's own window may change its state.
+    if (!_iframe?.contentWindow || e.source !== _iframe.contentWindow) return
+    if (!isRecord(e.data)) return
+    const payload = e.data.data
     // TODO: refactor message event handling
-    if (e.data.id === "fxhash_getInfo") {
+    if (
+      e.data.id === "fxhash_getInfo" &&
+      isRecord(payload) &&
+      isRecord(payload.params) &&
+      areParams(payload.params.definitions, payload.params.values) &&
+      [payload.hash, payload.minter].every(value => value == null || typeof value === "string")
+    ) {
       const {
         version,
         params: { definitions, values },
         minter,
         features,
         hash,
-      } = e.data.data
+      } = payload
 
       _runtime.update({
         state: { hash, minter, params: values },
@@ -207,9 +251,12 @@ export function createRuntimeController(params: IRuntimeControllerParams): IRunt
       })
     }
     // TODO: refactor message event handling
-    if (e.data.id === "fxhash_emit:params:update") {
-      const { params } = e.data.data
-      _controls.update(params)
+    if (
+      e.data.id === "fxhash_emit:params:update" &&
+      isRecord(payload) &&
+      isRecord(payload.params)
+    ) {
+      _controls.update(payload.params)
     }
     // handle deprecated events from old snippet
     handleOldSnippetEvents(e, _runtime)
