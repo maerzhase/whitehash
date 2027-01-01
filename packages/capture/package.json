@@ -1,6 +1,6 @@
 {
   "name": "@whitehash/capture",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Framework-neutral fxhash-compatible artwork capture engine for headless Chromium.",
   "license": "MIT",
   "repository": {

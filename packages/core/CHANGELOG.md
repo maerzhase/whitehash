@@ -1,5 +1,11 @@
 # @whitehash/core
 
+## 0.0.5
+
+### Patch Changes
+
+- 774e73a: Publish from GitHub Actions through npm trusted publishing, without a stored npm token. The code is unchanged.
+
 ## 0.0.4
 
 ### Patch Changes
