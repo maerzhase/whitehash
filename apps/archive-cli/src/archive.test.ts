@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { WhitehashToken } from "@whitehash/chain-reader"
@@ -137,7 +137,11 @@ describe("onchfs archives on Ethereum and Base", () => {
       outDir,
       onProgress: message => messages.push(message),
     })
-    return join(outDir, "eip155:8453/0x50c04A6B066d659Fe2F66F6388Cf8dD394036632/1/artifact")
+    return join(
+      outDir,
+      token.chain ?? "eip155:8453",
+      "0x50c04A6B066d659Fe2F66F6388Cf8dD394036632/1/artifact",
+    )
   }
 
   it("copies exactly the files in the on-chain directory", async () => {
@@ -170,6 +174,57 @@ describe("onchfs archives on Ethereum and Base", () => {
   it("refuses directory entries that would escape the archive", async () => {
     clientMocks.listFiles.mockResolvedValue(["../outside.js"])
     await expect(archiveOnchfsToken({})).rejects.toThrow("Unsafe archive path")
+  })
+
+  // Tezos has no directory listing, so paths come from the URI, redirects, and code.
+  it.each([
+    ["generator URI", `onchfs://${root}/../../../../../outside.html`, {}],
+    ["backslash generator URI", `onchfs://${root}/..\\..\\..\\outside.html`, {}],
+    ["redirect", `onchfs://${root}`, { Location: `/${root}/../../../../../outside.html` }],
+  ])("refuses a %s that would escape the archive", async (_name, uri, headers) => {
+    clientMocks.readOnchfs.mockImplementation(async (path: string) =>
+      "Location" in headers && !path.includes("..")
+        ? { status: 308, content: new Uint8Array(), headers }
+        : { status: 200, content: new TextEncoder().encode("outside"), headers: {} },
+    )
+    const before = temporaryDirectories.length
+    await expect(
+      archiveOnchfsToken({ chain: "tezos:mainnet", artifactUri: uri, generatorUri: uri }),
+    ).rejects.toThrow("Unsafe archive path")
+    const written = await readdir(temporaryDirectories[before]!, { recursive: true })
+    expect(written.filter(path => path.includes("outside"))).toEqual([])
+  })
+
+  it.each([
+    ["the root", ""],
+    ["a folder", "/app/"],
+    ["a folder without its slash", "/app"],
+  ])("follows redirects, folders, and references from %s", async (_name, path) => {
+    const files: Record<string, string> = {
+      "index.html": `<a href="app">App</a>`,
+      "app/index.html": `<script src="../lib/main.js"></script>`,
+      "lib/main.js": "draw()",
+    }
+    // As the onchfs resolver does: a folder redirects to its slash, which serves its index.
+    clientMocks.readOnchfs.mockImplementation(async (uri: string) => {
+      const requested = uri.replace(`/${root}/`, "")
+      if (requested === "app") {
+        return { status: 308, content: new Uint8Array(), headers: { Location: `/${root}/app/` } }
+      }
+      const content = files[requested.endsWith("/") ? `${requested}index.html` : requested]
+      return content === undefined
+        ? { status: 404, content: new Uint8Array(), headers: {} }
+        : { status: 200, content: new TextEncoder().encode(content), headers: {} }
+    })
+    const uri = `onchfs://${root}${path}`
+    const artifact = await archiveOnchfsToken({
+      chain: "tezos:mainnet",
+      artifactUri: uri,
+      generatorUri: uri,
+    })
+    for (const name of ["app/index.html", "lib/main.js"]) {
+      await expect(readFile(join(artifact, name), "utf8")).resolves.toBe(files[name])
+    }
   })
 
   it("explains why a token without on-chain code cannot be archived", async () => {

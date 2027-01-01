@@ -18,7 +18,7 @@ import {
 } from "@whitehash/core"
 import { ONCHFS_WORKER_NETWORKS } from "@whitehash/onchfs-sw"
 import { DEFAULT_IPFS_GATEWAYS } from "@whitehash/resolve"
-import { extractCar, safePath, writeExtractedCar } from "./car.js"
+import { extractCar, safeFilePath, writeArtifactFile, writeExtractedCar } from "./car.js"
 
 export interface ArchiveOptions {
   addresses: string[]
@@ -241,7 +241,7 @@ function onchfsResolver(chain: ChainId): (uri: string) => Promise<OnchfsResponse
 async function archiveOnchfs(
   token: WhitehashToken,
   cid: string,
-  initialPath: string,
+  entry: string,
   artifactDir: string,
 ): Promise<number> {
   const read = onchfsResolver(token.chain)
@@ -250,11 +250,11 @@ async function archiveOnchfs(
   const listed = isEvmChain(token.chain)
     ? await listEvmOnchfsFiles(token.chain, cid, { resolver: { ipfsGateways: [], onchfs: null } })
     : null
-  const entry = initialPath || "index.html"
-  const queue = listed ? listed.map(path => safePath(path || entry)) : [entry]
+  const queue = listed ? listed.map(path => path || entry) : [entry]
   const visited = new Set<string>()
   while (queue.length > 0) {
-    const path = queue.shift()!
+    // Every path here comes from the chain or the artwork, so none can be trusted.
+    const path = safeFilePath(queue.shift()!)
     if (visited.has(path)) continue
     visited.add(path)
     const response = await read(`/${cid}/${path}`)
@@ -268,9 +268,7 @@ async function archiveOnchfs(
     if (String(response.headers["content-encoding"] ?? "").toLowerCase() === "gzip") {
       content = new Uint8Array(gunzipSync(content))
     }
-    const destination = join(artifactDir, path)
-    await mkdir(dirname(destination), { recursive: true })
-    await writeFile(destination, content)
+    await writeArtifactFile(artifactDir, path, content)
     if (!listed) for (const referenced of referencedPaths(content, path)) queue.push(referenced)
   }
   return visited.size
@@ -640,6 +638,7 @@ async function writeArchive(options: WriteArchiveOptions): Promise<ArchiveManife
       continue
     }
     const parts = contentParts(generatorUri)
+    const entry = safeFilePath(parts.path)
     const localPath = `${safeSegment(token.chain)}/${safeSegment(token.contract)}/${safeSegment(token.tokenId)}`
     const tokenDir = join(outDir, localPath)
     const artifactDir = join(tokenDir, "artifact")
@@ -675,9 +674,8 @@ async function writeArchive(options: WriteArchiveOptions): Promise<ArchiveManife
       files = extracted.files.size
       options.onProgress?.(`  verified ${extracted.blocks} CAR blocks from ${car.gateway}`)
     } else {
-      files = await archiveOnchfs(token, parts.cid, parts.path, artifactDir)
+      files = await archiveOnchfs(token, parts.cid, entry, artifactDir)
     }
-    const entry = parts.path || "index.html"
     await stat(join(artifactDir, entry))
     await writeFile(join(tokenDir, "index.html"), tokenWrapper(token, entry))
     const integrity = await fileHashes(tokenDir)
