@@ -1,5 +1,11 @@
 # @whitehash/archive
 
+## 0.0.10
+
+### Patch Changes
+
+- 85ffcea: Check every artwork file path before writing it, and refuse to archive a token whose paths point outside the archive folder. Updating is recommended for everyone who archives tokens they did not create.
+
 ## 0.0.9
 
 ### Patch Changes
